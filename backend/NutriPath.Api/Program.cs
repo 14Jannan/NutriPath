@@ -32,6 +32,23 @@ builder.Services.AddScoped<IFoodSearchService, FoodSearchService>();
 builder.Services.AddScoped<IFoodLookupService, FoodLookupService>();
 // Remembers which terms were recently looked up in USDA (see FoodLookupService).
 builder.Services.AddMemoryCache();
+builder.Services.AddScoped<PackagedFoodLookup>();
+builder.Services.AddSingleton(_ => new System.Threading.RateLimiting.SlidingWindowRateLimiter(
+    new System.Threading.RateLimiting.SlidingWindowRateLimiterOptions
+    {
+        PermitLimit = 14,
+        Window = TimeSpan.FromSeconds(65),
+        SegmentsPerWindow = 13,
+        QueueLimit = 0,
+        AutoReplenishment = true
+    }));
+builder.Services.AddHttpClient<IPackagedFoodProvider, OpenFoodFactsProvider>(client =>
+{
+    client.BaseAddress = new Uri("https://world.openfoodfacts.org/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+    client.MaxResponseContentBufferSize = 1024 * 1024;
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("NutriPath/1.0 (+https://github.com/14Jannan/NutriPath)");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IMealService, MealService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IProfileInsightService, ProfileInsightService>();
