@@ -43,6 +43,29 @@ public class FoodsController : ControllerBase
         return Ok(results);
     }
 
+    /// <summary>Looks up a packaged product by GTIN and returns source-attributed product data.</summary>
+    [HttpGet("barcode/{barcode}")]
+    public async Task<IActionResult> GetByBarcode(string barcode, [FromServices] PackagedFoodLookup lookup,
+        CancellationToken cancellationToken)
+    {
+        if (!PackagedFoodLookup.IsValidBarcode(barcode))
+            return BadRequest(new { message = "Enter a valid GTIN barcode." });
+
+        try
+        {
+            var (product, rateLimited) = await lookup.FindAsync(barcode, cancellationToken);
+            if (rateLimited)
+                return StatusCode(429, new { message = "Barcode lookup is busy. Try again shortly." });
+
+            return product is null ? NotFound() : Ok(product);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException
+            || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(503, new { message = "The packaged product provider is temporarily unavailable." });
+        }
+    }
+
     // GET /api/foods/{id}
     /// <summary>Gets one food with its nutrients per serving.</summary>
     [HttpGet("{id:guid}")]
