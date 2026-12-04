@@ -12,6 +12,13 @@ public interface ILlmProviderSelector
     /// <see cref="LlmProviderNotPermittedException"/> when none is.
     /// </summary>
     Task<ILlmClient> SelectAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The other provider to try when <paramref name="failedProvider"/> is unavailable, or null when
+    /// failover is off, the other provider is disabled, or it may not process this user's data.
+    /// </summary>
+    Task<ILlmClient?> SelectFallbackAsync(Guid userId, string failedProvider, CancellationToken cancellationToken = default) =>
+        Task.FromResult<ILlmClient?>(null);
 }
 
 /// <summary>Always the same provider. Used by tests and single-provider setups.</summary>
@@ -48,6 +55,16 @@ public sealed class LlmProviderSelector(
             _ => throw new LlmProviderNotPermittedException(
                 "Gemini free tier is limited to synthetic accounts and no alternative provider is enabled."),
         };
+    }
+
+    public async Task<ILlmClient?> SelectFallbackAsync(Guid userId, string failedProvider, CancellationToken cancellationToken = default)
+    {
+        if (!ai.Value.FailoverEnabled) return null;
+        var other = Normalize(failedProvider) == AiSettings.Gemini ? AiSettings.Groq : AiSettings.Gemini;
+        if (ai.Value.DisabledProviders.Contains(other, StringComparer.OrdinalIgnoreCase)) return null;
+        // The privacy guard applies to failover too: real users never reach free-tier Gemini.
+        if (other == AiSettings.Gemini && !await GeminiMayProcessAsync(userId, cancellationToken)) return null;
+        return ResolveClient(other);
     }
 
     private ILlmClient Resolve(string provider)

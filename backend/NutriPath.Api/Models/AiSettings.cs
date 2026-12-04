@@ -23,6 +23,13 @@ public sealed class AiSettings
     /// <summary>Providers switched off in the admin portal. Requests that would use them are refused.</summary>
     public string[] DisabledProviders { get; set; } = [];
 
+    /// <summary>
+    /// When the chosen provider is unavailable or rate limited, retry once with the other provider,
+    /// but only if that provider may process this user's data (the free-tier privacy guard still
+    /// applies) and it isn't disabled.
+    /// </summary>
+    public bool FailoverEnabled { get; set; } = true;
+
     public MultilingualSettings Multilingual { get; set; } = new();
 }
 

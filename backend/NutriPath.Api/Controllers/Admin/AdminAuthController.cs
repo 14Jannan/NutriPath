@@ -11,6 +11,7 @@ namespace NutriPath.Api.Controllers.Admin;
 public sealed record AdminLoginRequest(string Email, string Password);
 public sealed record AdminMfaRequest(string Ticket, string? Code, string? RecoveryCode);
 public sealed record AdminReauthRequest(string Password, string Code);
+public sealed record AdminChangePasswordRequest(string CurrentPassword, string NewPassword);
 
 /// <summary>
 /// Admin portal sign-in. Password → TOTP (enrolment on first sign-in) → session. The refresh
@@ -148,6 +149,19 @@ public sealed class AdminAuthController(AdminAuthService auth, WebAuthSettings w
         await audit.WriteAsync("admin.sessions.revoke_others", resourceType: "User", resourceId: userId.ToString(),
             summary: $"{others.Count} session(s) revoked", cancellationToken: ct);
         return Ok(new { revoked = others.Count });
+    }
+
+    /// <summary>Changes the password. Requires the current password and a recent second factor; ends every session.</summary>
+    [HttpPost("password")]
+    [AdminAuthenticated]
+    [AdminExceptionFilter]
+    [RequireRecentMfa]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    public async Task<IActionResult> ChangePassword([FromBody] AdminChangePasswordRequest request, CancellationToken ct)
+    {
+        await auth.ChangePasswordAsync(User.UserId(), request.CurrentPassword, request.NewPassword, ct);
+        Response.Cookies.Delete(RefreshCookie, CookieOptions());
+        return NoContent();
     }
 
     /// <summary>Replaces the recovery codes (shown once). Requires a recent second factor.</summary>

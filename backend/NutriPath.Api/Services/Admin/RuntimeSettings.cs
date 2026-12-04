@@ -18,6 +18,8 @@ public sealed class AiRuntimeDocument
     public string? Provider { get; set; }
     public bool GeminiEnabled { get; set; } = true;
     public bool GroqEnabled { get; set; } = true;
+    /// <summary>Retry once on the other provider when one is unavailable (privacy guard still applies).</summary>
+    public bool? FailoverEnabled { get; set; }
     public string? GeminiModel { get; set; }
     public double? GeminiTemperature { get; set; }
     public int? GeminiMaxOutputTokens { get; set; }
@@ -103,6 +105,7 @@ public sealed class AiRuntimeOverrides(RuntimeSettingsStore store) :
         var doc = store.Ai.Doc;
         if (doc.Provider is not null) options.Provider = doc.Provider;
         options.DisabledProviders = [.. new[] { doc.GeminiEnabled ? null : AiSettings.Gemini, doc.GroqEnabled ? null : AiSettings.Groq }.OfType<string>()];
+        if (doc.FailoverEnabled is { } failover) options.FailoverEnabled = failover;
         if (doc.MultilingualEnabled is { } enabled) options.Multilingual.Enabled = enabled;
         if (doc.SupportedLanguages is { Length: > 0 } languages) options.Multilingual.SupportedLanguages = languages;
         if (doc.DefaultLanguage is not null) options.Multilingual.DefaultLanguage = doc.DefaultLanguage;

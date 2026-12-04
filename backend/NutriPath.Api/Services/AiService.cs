@@ -143,8 +143,26 @@ public class AiService : IAiService
         var userPrompt = AiPrompt.User(structuredContextJson, relevantChunks, resolved.Code, question);
 
         // ---- 4. Call the model, with the conversation so far as memory ----
-        var reply = await llm.GenerateAsync(new LlmRequest(systemPrompt, userPrompt, history, AnswerSchema), cancellationToken);
-        var grounded = GroundedNutritionAnswer.Parse(reply.Text, relevantChunks, structuredContextJson, resolved.Code);
+        // Validated, with one self-correction for fixable problems; if the provider is down or
+        // rate limited, retried once on the other provider where the privacy guard allows it.
+        var request = new LlmRequest(systemPrompt, userPrompt, history, AnswerSchema);
+        GroundedGeneration.Outcome outcome;
+        string? failedOverFrom = null;
+        try
+        {
+            outcome = await GroundedGeneration.GenerateAsync(llm, request, relevantChunks, structuredContextJson, resolved.Code,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            var fallback = await _providers.SelectFallbackAsync(userId, llm.Provider, cancellationToken);
+            if (fallback is null) throw;
+            failedOverFrom = llm.Provider;
+            outcome = await GroundedGeneration.GenerateAsync(fallback, request, relevantChunks, structuredContextJson, resolved.Code,
+                cancellationToken: cancellationToken);
+        }
+        var reply = outcome.Reply;
+        var grounded = outcome.Answer;
         var answer = grounded.Answer;
 
         // ---- 5. Persist the conversation, WITH what was retrieved ----
@@ -180,6 +198,9 @@ public class AiService : IAiService
                 languageSource = resolved.Source,
                 provider = reply.Provider,
                 model = reply.Model,
+                failedOverFrom,
+                selfCorrected = outcome.Corrected ? outcome.FirstProblem : null,
+                validationProblem = grounded.Problem,
             })),
         };
         _db.AiMessages.Add(answerMessage);
@@ -187,12 +208,12 @@ public class AiService : IAiService
         if (answer == GroundedNutritionAnswer.UnverifiedAllergySafety(resolved.Code))
             Admin.QualityService.RaiseBlockedAllergyGuarantee(_db, resolved.Code, reply.Provider, reply.Model);
 
-        _db.AiUsageRecords.Add(new AiUsageRecord { UserId = userId, Tokens = reply.TotalTokens });
+        _db.AiUsageRecords.Add(new AiUsageRecord { UserId = userId, Tokens = outcome.TotalTokens });
         // Operational metadata for the admin portal; no prompt or answer text.
         _db.AiRequestMetrics.Add(new Models.Admin.AiRequestMetric
         {
             UserId = userId, Provider = reply.Provider, Model = reply.Model.Length > 60 ? reply.Model[..60] : reply.Model,
-            Language = resolved.Code, TotalTokens = reply.TotalTokens, InputTokens = reply.InputTokens, OutputTokens = reply.OutputTokens,
+            Language = resolved.Code, TotalTokens = outcome.TotalTokens, InputTokens = outcome.InputTokens, OutputTokens = outcome.OutputTokens,
             LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, RetrievalMs = retrievalMs,
             Outcome = "Success", ValidationPassed = grounded.Answer != GroundedNutritionAnswer.Unverified(resolved.Code) &&
                 grounded.Answer != GroundedNutritionAnswer.UnverifiedAllergySafety(resolved.Code),

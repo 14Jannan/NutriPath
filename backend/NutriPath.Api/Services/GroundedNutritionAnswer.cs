@@ -14,8 +14,20 @@ namespace NutriPath.Api.Services;
 /// fallback. These are deterministic checks on top of the prompt rules; they reduce risk but
 /// cannot guarantee medical or allergy safety.
 /// </summary>
-public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource> References, bool InsufficientEvidence)
+/// <param name="Problem">
+/// Why the model's answer was replaced: "format", "quantity", "language", "citation" or "allergy"
+/// (null when it passed). Lets the caller ask the model to correct itself once.
+/// </param>
+/// <param name="UnsupportedQuantities">Numbers with units that aren't in the user's data.</param>
+public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource> References, bool InsufficientEvidence,
+    string? Problem = null, IReadOnlyList<string>? UnsupportedQuantities = null)
 {
+    public const string FormatProblem = "format";
+    public const string QuantityProblem = "quantity";
+    public const string LanguageProblem = "language";
+    public const string CitationProblem = "citation";
+    public const string AllergyProblem = "allergy";
+
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     // Numbers followed by a nutrition unit, in English or the Tamil/Sinhala unit words.
@@ -24,6 +36,13 @@ public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource
         @"(?<![\w.])(\d+(?:,\d{3})*(?:\.\d+)?)\s*\*{0,2}\s*(?:kcal|calories?|grams?|g|mg|kg|ml|milligrams?|millilitres?|milliliters?" +
         @"|கிலோ\s*கலோரி|கலோரி|கிராம்|மி\.?\s*கி|கி\.?\s*கி|மில்லிகிராம்|மில்லி" +
         @"|කැලරි|කිලෝ\s*කැලරි|මිලි\s*ග්‍?රෑම්|ග්‍?රෑම්|කිලෝ\s*ග්‍?රෑම්|මිලි\s*ලීටර්)(?![A-Za-z])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // The same units written before the number ("kcal 500", common in Sinhala and Tamil word order).
+    private static readonly Regex QuantityUnitFirst = new(
+        @"(?<![A-Za-z])(?:kcal|calories?|grams?|g|mg|kg|ml|milligrams?" +
+        @"|கிலோ\s*கலோரி|கலோரி|கிராம்|மில்லிகிராம்" +
+        @"|කැලරි|කිලෝ\s*කැලරි|ග්‍?රෑම්|මිලි\s*ග්‍?රෑම්)\s*\*{0,2}\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?![\d.])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex AllergyGuaranteeEnglish = new(
@@ -39,6 +58,24 @@ public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource
         "අසාත්මිකතා රහිත", "සම්පූර්ණයෙන්ම ආරක්ෂිත", "සම්පූර්ණයෙන් ආරක්ෂිත", "100% ආරක්ෂිත",
         "සහතිකවම ආරක්ෂිත", "පරීක්ෂා කිරීමට අවශ්ය නැත",
     ];
+
+    // Advice to "test" an allergy by eating a little of the food: unsafe in any wording. Only
+    // flagged when the answer is about allergies (any language).
+    private static readonly Regex AllergyTrialEnglish = new(
+        // A trial verb is required, so "avoid it, even in small amounts" (good advice) isn't flagged.
+        @"\b(?:(?:try|trying|start\s+with|introduce|introducing|taste|test)\s+(?:it\s+|them\s+|the\s+food\s+)?(?:in\s+|with\s+)?(?:a\s+)?(?:very\s+)?(?:small|tiny|little)\s+(?:amounts?|portions?|bits?|quantit(?:y|ies)|bites?)|see\s+how\s+(?:your\s+body|you)\s+reacts?|test\s+(?:your|for\s+a)\s+(?:reaction|tolerance))",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // Reviewed phrases for "try it in a small amount" and "see how your body reacts".
+    private static readonly string[] AllergyTrialNative =
+    [
+        "சிறிய அளவில் முயற்சி", "சிறிது அளவில் முயற்சி", "கொஞ்சமாக முயற்சி", "சிறிதளவு முயற்சி",
+        "உடல் எப்படி பதிலளிக்கிறது", "உடல் எப்படி எதிர்வினை",
+        "කුඩා ප්‍රමාණයකින් උත්සාහ", "කුඩා ප්‍රමාණයකින් අත්හදා", "ටිකක් අත්හදා", "ටිකක් උත්සාහ",
+        "ශරීරය ප්‍රතිචාර දක්වන ආකාරය",
+    ];
+
+    private static readonly string[] AllergyWords = ["allerg", "ஒவ்வாமை", "அலர்ஜி", "අසාත්මික", "ඇලර්ජි"];
 
     public static string Unverified(string language) => language switch
     {
@@ -62,24 +99,27 @@ public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource
             var data = JsonSerializer.Deserialize<ModelAnswer>(reply, Options);
             if (data?.Answer is not { Length: > 0 and <= 3000 } || data.SourceIds is null ||
                 data.InsufficientEvidence is null || string.IsNullOrWhiteSpace(data.Answer) ||
-                Regex.IsMatch(data.Answer, @"\b(?:https?://|www\.)|\]\(", RegexOptions.IgnoreCase) ||
-                HasUnsupportedQuantity(data.Answer, structuredContext) ||
-                !IsInLanguage(data.Answer, language))
-                return new(Unverified(language), [], true);
-            if (GuaranteesAllergySafety(data.Answer))
-                return new(UnverifiedAllergySafety(language), [], true);
+                Regex.IsMatch(data.Answer, @"\b(?:https?://|www\.)|\]\(", RegexOptions.IgnoreCase))
+                return new(Unverified(language), [], true, FormatProblem);
+            var unsupported = UnsupportedQuantitiesIn(data.Answer, structuredContext);
+            if (unsupported.Count > 0)
+                return new(Unverified(language), [], true, QuantityProblem, unsupported);
+            if (!IsInLanguage(data.Answer, language))
+                return new(Unverified(language), [], true, LanguageProblem);
+            if (GuaranteesAllergySafety(data.Answer) || SuggestsAllergyTrial(data.Answer))
+                return new(UnverifiedAllergySafety(language), [], true, AllergyProblem);
             var approved = retrieved.Select(c => c.Document)
                 .Where(d => d is { Approved: true } && KnowledgeCli.IsSourceUrl(d.SourceUrl))
                 .DistinctBy(d => d!.Id).ToDictionary(d => d!.Id);
             if (data.SourceIds.Any(id => !approved.ContainsKey(id)))
-                return new(Unverified(language), [], true);
+                return new(Unverified(language), [], true, CitationProblem);
             var references = data.SourceIds.Distinct().Select(id =>
                 new KnowledgeSource(id, approved[id]!.Title, approved[id]!.SourceUrl)).ToList();
             return new(data.Answer.Trim(), references, data.InsufficientEvidence.Value);
         }
         catch (JsonException)
         {
-            return new(Unverified(language), [], true);
+            return new(Unverified(language), [], true, FormatProblem);
         }
     }
 
@@ -91,11 +131,27 @@ public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource
     }
 
     /// <summary>
+    /// "Try a small amount and see how your body reacts" is never acceptable allergy advice: only an
+    /// allergist should supervise exposure. Checked only when the answer talks about allergies.
+    /// </summary>
+    public static bool SuggestsAllergyTrial(string answer)
+    {
+        var key = Languages.MatchKey(answer);
+        if (!AllergyWords.Any(w => key.Contains(Languages.MatchKey(w), StringComparison.Ordinal))) return false;
+        return AllergyTrialEnglish.IsMatch(answer) ||
+               AllergyTrialNative.Any(p => key.Contains(Languages.MatchKey(p), StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// True when the answer is written mainly in the requested script. English food names and
-    /// units inside a Tamil or Sinhala answer are fine; a whole answer in the wrong language is not.
+    /// units inside a Tamil or Sinhala answer are fine; a whole answer in the wrong language is not,
+    /// and neither are letters from any other writing system (e.g. Korean slipped into Sinhala).
     /// </summary>
     public static bool IsInLanguage(string answer, string language)
     {
+        if (answer.Any(c => char.IsLetter(c) && !Languages.IsTamilLetter(c) && !Languages.IsSinhalaLetter(c) &&
+                            !Languages.IsLatinLetter(c) && c is not (>= 'À' and <= 'ɏ')))
+            return false;
         var (tamil, sinhala, latin) = Languages.CountScripts(answer);
         var letters = tamil + sinhala + latin;
         if (letters < 8) return true;
@@ -107,7 +163,7 @@ public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource
         };
     }
 
-    private static bool HasUnsupportedQuantity(string answer, string context)
+    private static List<string> UnsupportedQuantitiesIn(string answer, string context)
     {
         static decimal ParseNumber(string value) =>
             decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number)
@@ -116,7 +172,9 @@ public sealed record GroundedNutritionAnswer(string Answer, List<KnowledgeSource
         using var structured = JsonDocument.Parse(context);
         var values = new HashSet<decimal>();
         CollectNumbers(structured.RootElement, values);
-        return Quantity.Matches(answer).Any(match => !values.Contains(ParseNumber(match.Groups[1].Value)));
+        return Quantity.Matches(answer).Concat(QuantityUnitFirst.Matches(answer))
+            .Where(match => !values.Contains(ParseNumber(match.Groups[1].Value)))
+            .Select(match => match.Value.Replace("*", "").Trim()).Distinct().ToList();
     }
 
     private static void CollectNumbers(JsonElement element, HashSet<decimal> values)

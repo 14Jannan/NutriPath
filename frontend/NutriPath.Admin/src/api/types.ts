@@ -70,6 +70,7 @@ export interface ComponentHealth {
 export interface AiRuntimeDocument {
   provider?: string | null;
   geminiEnabled: boolean;
+  failoverEnabled?: boolean | null;
   groqEnabled: boolean;
   geminiModel?: string | null;
   geminiTemperature?: number | null;

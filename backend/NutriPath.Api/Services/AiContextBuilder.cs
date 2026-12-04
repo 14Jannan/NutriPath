@@ -148,6 +148,9 @@ public class AiContextBuilder : IAiContextBuilder
                 caloriesRemaining = remainingCalories,
                 proteinGrams = dailyTotals.Protein,
                 fiberGrams = dailyTotals.Fiber,
+                // Pre-computed so the model quotes them instead of doing arithmetic.
+                proteinRemainingGrams = Math.Max(0, (profile?.TargetProteinGrams ?? 0) - dailyTotals.Protein),
+                fiberRemainingGrams = Math.Max(0, (profile?.TargetFiberGrams ?? 0) - dailyTotals.Fiber),
             },
             weeklyScore = new
             {

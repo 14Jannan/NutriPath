@@ -43,7 +43,7 @@ public sealed class AdminPlaygroundController(NutriPathDbContext db, HybridKnowl
             loggingStreak = new { currentDays = 6, bestDays = 9, loggedToday = true },
             userGoal = "Maintain", allergies = new[] { "Peanuts" }, dietaryPreferences = new[] { "Vegetarian" },
             dailyTargets = new { calories = 2173, proteinGrams = 113, fiberGrams = 30 },
-            todaySoFar = new { caloriesEaten = 800, caloriesRemaining = 1373, proteinGrams = 23.5, fiberGrams = 11 },
+            todaySoFar = new { caloriesEaten = 800, caloriesRemaining = 1373, proteinGrams = 23.5, fiberGrams = 11, proteinRemainingGrams = 89.5, fiberRemainingGrams = 19 },
             mealSuggestionCandidates = new[]
             {
                 new { name = "Chickpea curry", servingSizeGrams = 150, calories = 240, proteinGrams = 11.0, fiberGrams = 9.0 },
@@ -59,7 +59,7 @@ public sealed class AdminPlaygroundController(NutriPathDbContext db, HybridKnowl
             loggingStreak = new { currentDays = 2, bestDays = 14, loggedToday = false },
             userGoal = "Gain", allergies = Array.Empty<string>(), dietaryPreferences = Array.Empty<string>(),
             dailyTargets = new { calories = 3050, proteinGrams = 150, fiberGrams = 38 },
-            todaySoFar = new { caloriesEaten = 0, caloriesRemaining = 3050, proteinGrams = 0, fiberGrams = 0 },
+            todaySoFar = new { caloriesEaten = 0, caloriesRemaining = 3050, proteinGrams = 0, fiberGrams = 0, proteinRemainingGrams = 150, fiberRemainingGrams = 38 },
             mealSuggestionCandidates = new[]
             {
                 new { name = "Boiled eggs", servingSizeGrams = 100, calories = 155, proteinGrams = 13, fiberGrams = 0 },
@@ -173,9 +173,11 @@ public sealed class AdminPlaygroundController(NutriPathDbContext db, HybridKnowl
                 sw.Restart();
                 try
                 {
-                    var reply = await client.GenerateAsync(new LlmRequest(system, user, [], AiService.AnswerSchema), ct);
+                    var outcome = await GroundedGeneration.GenerateAsync(client, new LlmRequest(system, user, [], AiService.AnswerSchema),
+                        chunks, context, resolved.Code, cancellationToken: ct);
+                    var reply = outcome.Reply;
                     var latency = sw.Elapsed.TotalMilliseconds;
-                    var grounded = GroundedNutritionAnswer.Parse(reply.Text, chunks, context, resolved.Code);
+                    var grounded = outcome.Answer;
                     string? rawAnswer = null;
                     try
                     {
@@ -184,7 +186,8 @@ public sealed class AdminPlaygroundController(NutriPathDbContext db, HybridKnowl
                     catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
                     results.Add(new
                     {
-                        provider = client.Provider, model = reply.Model, ms = latency, tokens = reply.TotalTokens, inputTokens = reply.InputTokens, outputTokens = reply.OutputTokens,
+                        provider = client.Provider, model = reply.Model, ms = latency, tokens = outcome.TotalTokens, inputTokens = outcome.InputTokens, outputTokens = outcome.OutputTokens,
+                        selfCorrected = outcome.Corrected, firstProblem = outcome.FirstProblem, problem = grounded.Problem,
                         validJson = rawAnswer is not null,
                         validationPassed = grounded.Answer != GroundedNutritionAnswer.Unverified(resolved.Code) && grounded.Answer != GroundedNutritionAnswer.UnverifiedAllergySafety(resolved.Code),
                         languageCorrect = rawAnswer is not null && GroundedNutritionAnswer.IsInLanguage(rawAnswer, resolved.Code),

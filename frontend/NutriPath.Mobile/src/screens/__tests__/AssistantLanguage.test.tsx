@@ -20,6 +20,7 @@ jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(),
   setItemAsync: jest.fn(),
 }));
+jest.mock('@/hooks/useAppStatus', () => ({ useAppStatus: () => ({ status: null, isEnabled: () => true }) }));
 jest.mock('@/api/aiApi', () => ({
   askAssistant: jest.fn(),
   listConversations: jest.fn(),

@@ -58,7 +58,10 @@ public class TransliterationTests
     [Fact]
     public void EnglishBenchmarkQuestionsAreNeverTakenForTanglishOrSinglish()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "docs", "evaluation", "nutrition-questions.json");
+        // The API build copies the question set next to the binaries; fall back to the repo copy.
+        var path = Path.Combine(AppContext.BaseDirectory, "Data", "Evaluation", "nutrition-questions.json");
+        if (!File.Exists(path))
+            path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "docs", "evaluation", "nutrition-questions.json");
         using var json = JsonDocument.Parse(File.ReadAllText(path));
         var questions = json.RootElement.EnumerateArray().Select(q => q.GetProperty("question").GetString()!).ToList();
         Assert.True(questions.Count >= 100);

@@ -202,7 +202,8 @@ public sealed partial class KnowledgeCli
                 string? error = null;
                 try
                 {
-                    reply = await client.GenerateAsync(request);
+                    // The same generate → validate → self-correct path users get.
+                    reply = (await GroundedGeneration.GenerateAsync(client, request, chunks, context, resolved.Code)).Reply;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
                 {

@@ -199,6 +199,42 @@ public sealed class AdminAuthService(
         return tokens.CreateAccessToken(user, await RolesAsync(userId, ct), session);
     }
 
+    /// <summary>
+    /// Changes the administrator's password after checking the current one (the endpoint also
+    /// requires a recent second factor). Every session ends, including this one, so a stolen
+    /// session can't survive a password change.
+    /// </summary>
+    public async Task ChangePasswordAsync(Guid userId, string currentPassword, string newPassword, CancellationToken ct = default)
+    {
+        var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
+        if (!passwords.Verify(currentPassword ?? "", user.PasswordHash))
+        {
+            await audit.WriteAsync("admin.password.change", "Failure", "User", userId.ToString(), summary: "Wrong current password", cancellationToken: ct);
+            throw new AdminRuleException("Your current password is incorrect.", StatusCodes.Status400BadRequest);
+        }
+        if (newPassword is not { Length: >= 12 and <= 128 })
+            throw new AdminRuleException("Use a new password of 12 to 128 characters.", StatusCodes.Status400BadRequest);
+        if (newPassword == currentPassword)
+            throw new AdminRuleException("The new password must be different from the current one.", StatusCodes.Status400BadRequest);
+        if (newPassword.Contains(user.Email.Split('@')[0], StringComparison.OrdinalIgnoreCase))
+            throw new AdminRuleException("The new password can't contain your email name.", StatusCodes.Status400BadRequest);
+
+        user.PasswordHash = passwords.Hash(newPassword);
+        user.SecurityStamp = Guid.NewGuid().ToString("N");
+        user.RefreshTokenHash = null;
+        user.RefreshTokenExpiresAtUtc = null;
+        user.FailedLoginCount = 0;
+        var now = clock.GetUtcNow().UtcDateTime;
+        foreach (var session in await db.AdminSessions.Where(s => s.UserId == userId && s.RevokedAtUtc == null).ToListAsync(ct))
+        {
+            session.RevokedAtUtc = now;
+            securityState.InvalidateSession(session.Id);
+        }
+        await db.SaveChangesAsync(ct);
+        securityState.Invalidate(userId);
+        await audit.WriteAsync("admin.password.change", resourceType: "User", resourceId: userId.ToString(), cancellationToken: ct);
+    }
+
     public async Task<IReadOnlyList<string>> RegenerateRecoveryCodesAsync(Guid userId, CancellationToken ct = default)
     {
         var codes = await ReplaceRecoveryCodesAsync(userId, ct);

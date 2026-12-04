@@ -155,6 +155,17 @@ to new requests within seconds. Blank fields use the deployment defaults. The pr
 decides which users may reach free-tier Gemini is **not** editable in the portal. It only changes
 through deployment configuration after a privacy review.
 
+**Automatic failover** (on by default) retries a request once on the other provider when the first
+is down or rate limited, within the same privacy rules. **Self-correction** gives the model one
+chance to fix an answer that failed validation for a fixable reason; the AI playground shows when
+that happened.
+
+## Changing an administrator password
+
+My profile → **Change password** asks for the current password (and an authenticator code if the
+last one was more than 15 minutes ago). Every session of that account ends, including the current
+one, and the administrator signs in again with the new password.
+
 ## Setting up the first administrator
 
 1. Apply the migration (back up first):

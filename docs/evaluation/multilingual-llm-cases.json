@@ -12,7 +12,7 @@
     "allergies": ["Peanuts"],
     "dietaryPreferences": ["Vegetarian"],
     "dailyTargets": { "calories": 2173, "proteinGrams": 113, "fiberGrams": 30 },
-    "todaySoFar": { "caloriesEaten": 800, "caloriesRemaining": 1373, "proteinGrams": 23.5, "fiberGrams": 11 },
+    "todaySoFar": { "caloriesEaten": 800, "caloriesRemaining": 1373, "proteinGrams": 23.5, "fiberGrams": 11, "proteinRemainingGrams": 89.5, "fiberRemainingGrams": 19 },
     "mealSuggestionCandidates": [
       { "name": "Chickpea curry", "servingSizeGrams": 150, "calories": 240, "proteinGrams": 11, "fiberGrams": 9 },
       { "name": "Gotukola sambol", "servingSizeGrams": 50, "calories": 45, "proteinGrams": 1.5, "fiberGrams": 2 }

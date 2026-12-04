@@ -13,7 +13,7 @@ interface ConfigResponse {
   version: number;
   configuration: AiRuntimeDocument;
   effective: {
-    provider: string; disabledProviders: string[]; geminiModel: string; geminiTemperature: number; geminiMaxOutputTokens: number;
+    provider: string; disabledProviders: string[]; failoverEnabled: boolean; geminiModel: string; geminiTemperature: number; geminiMaxOutputTokens: number;
     geminiThinkingLevel: string | null; geminiTimeoutSeconds: number; geminiMaxAttempts: number; geminiMaxRetryDelaySeconds: number;
     groqModel: string; multilingual: { enabled: boolean; supportedLanguages: string[]; defaultLanguage: string };
     usage: { tokenLimit: number; windowHours: number };
@@ -84,6 +84,8 @@ export default function ConfigurationPage() {
               <div className="space-y-3 pt-6">
                 <Switch label="Gemini enabled" checked={doc.geminiEnabled} disabled={!editable} onChange={(v) => set({ geminiEnabled: v })} />
                 <Switch label="Groq enabled" checked={doc.groqEnabled} disabled={!editable} onChange={(v) => set({ groqEnabled: v })} />
+                <Switch label="Automatic failover" checked={doc.failoverEnabled ?? e.failoverEnabled} disabled={!editable} onChange={(v) => set({ failoverEnabled: v })} />
+                <p className="text-xs text-muted">If a provider is down or rate limited, retry once on the other. Real users never fail over to free-tier Gemini.</p>
               </div>
             </div>
           </Card>

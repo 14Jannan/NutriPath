@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { KeyRound, LogOut, Monitor, Moon, Sun, UserCircle } from 'lucide-react';
 import { api } from '@/api/client';
-import { Badge, Button, Card, CardHeader, ErrorState, KeyValue, LoadingState, PageHeader } from '@/components/ui';
+import { Badge, Button, Card, CardHeader, ErrorState, Field, Input, KeyValue, LoadingState, PageHeader } from '@/components/ui';
 import { ConfirmDialog, Modal } from '@/components/overlays';
 import { useAction } from '@/lib/hooks';
 import { useAuth } from '@/providers/auth';
@@ -74,6 +75,7 @@ export default function ProfilePage() {
           <p className="mt-1 text-xs text-muted">Generate a new set if you've used several or think they've been exposed. The old codes stop working immediately. You may be asked for your password and an authenticator code.</p>
           <Button className="mt-3" variant="outline" size="sm" onClick={() => setConfirmCodes(true)}><KeyRound className="h-4 w-4" /> Generate new recovery codes</Button>
         </Card>
+        <ChangePasswordCard />
       </div>
       <ConfirmDialog open={confirmRevoke} onOpenChange={setConfirmRevoke} title="Sign out your other sessions?" description="Every other browser signed in to the portal with your account is signed out. This one stays signed in." confirmLabel="Sign out others" onConfirm={() => revokeOthers.mutateAsync(undefined)} />
       <ConfirmDialog open={confirmCodes} onOpenChange={setConfirmCodes} title="Replace your recovery codes?" description="Your existing recovery codes stop working." confirmLabel="Generate" tone="danger" onConfirm={() => regenerate.mutateAsync(undefined).then((r) => setCodes(r.recoveryCodes))} />
@@ -82,5 +84,45 @@ export default function ProfilePage() {
         <Button className="mt-3" variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(codes?.join('\n') ?? '')}>Copy</Button>
       </Modal>
     </>
+  );
+}
+
+/** Changing the password ends every session, including this one, so the admin signs in again. */
+function ChangePasswordCard() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState<string>();
+  const mismatch = confirm.length > 0 && confirm !== next;
+  const change = useAction(() => api('/api/admin/auth/password', { body: { currentPassword: current, newPassword: next } }), {
+    success: 'Password changed. Sign in again with your new password.',
+    silentError: true,
+  });
+  return (
+    <Card className="p-5 lg:col-span-2">
+      <p className="text-sm font-medium text-fg">Change password</p>
+      <p className="mt-1 text-xs text-muted">Every session ends, including this one, and you sign in again. You may be asked for an authenticator code first.</p>
+      <form
+        className="mt-4 grid gap-3 sm:grid-cols-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError(undefined);
+          change.mutate(undefined, {
+            onSuccess: () => void logout().then(() => navigate('/login', { replace: true })),
+            onError: (err) => setError(err.message),
+          });
+        }}
+      >
+        <Field label="Current password" htmlFor="pw-current"><Input id="pw-current" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required /></Field>
+        <Field label="New password" htmlFor="pw-new" hint="12 to 128 characters."><Input id="pw-new" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={next} onChange={(e) => setNext(e.target.value)} required /></Field>
+        <Field label="Confirm new password" htmlFor="pw-confirm" error={mismatch ? 'Passwords do not match.' : undefined}><Input id="pw-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required /></Field>
+        {error && <p className="text-sm text-danger sm:col-span-3" role="alert">{error}</p>}
+        <div className="sm:col-span-3">
+          <Button type="submit" size="sm" loading={change.isPending} disabled={!current || next.length < 12 || next !== confirm}>Change password</Button>
+        </div>
+      </form>
+    </Card>
   );
 }

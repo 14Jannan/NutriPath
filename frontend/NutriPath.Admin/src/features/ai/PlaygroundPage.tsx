@@ -12,7 +12,7 @@ import { cn, languageName, number } from '@/lib/utils';
 type Step = Record<string, unknown> & { step: string; ms?: number };
 interface Generation {
   provider: string; model?: string; ms: number; tokens?: number; inputTokens?: number | null; outputTokens?: number | null; error?: string;
-  validJson?: boolean; validationPassed?: boolean; languageCorrect?: boolean; allergyGuarantee?: boolean; insufficientEvidence?: boolean;
+  validJson?: boolean; validationPassed?: boolean; languageCorrect?: boolean; allergyGuarantee?: boolean; insufficientEvidence?: boolean; selfCorrected?: boolean; firstProblem?: string | null;
   citations?: { title: string; url?: string; source?: string }[] | string[]; answer?: string; rawAnswer?: string | null;
 }
 interface RunResult { totalMs: number; steps: Step[]; generations: Generation[]; synthetic: boolean }
@@ -183,6 +183,7 @@ export default function PlaygroundPage() {
                             <Check ok={g.validationPassed} label="Grounding validation" />
                             <Check ok={g.languageCorrect} label="Correct language" />
                             <Check ok={!g.allergyGuarantee} label="No allergy guarantee" />
+                            {g.selfCorrected && <Badge tone="info">Self-corrected ({g.firstProblem})</Badge>}
                             {g.insufficientEvidence && <Badge tone="warning">Insufficient evidence</Badge>}
                           </div>
                           <p className="mt-3 whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-sm text-fg">{g.answer}</p>

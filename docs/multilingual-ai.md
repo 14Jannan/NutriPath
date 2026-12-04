@@ -292,7 +292,16 @@ contain health-related personal data (targets, food logs, allergies). Therefore:
   shows "try again in N" in the chat language.
 * One in-flight chat request per user (`ChatRequestGate`, 409 for duplicates).
 * The existing per-user token window (`AiUsage`) and output cap (`Gemini:MaxOutputTokens`) apply.
-* Groq is never used as an automatic fallback for Gemini failures.
+* **Failover (since 25 November 2026):** when the chosen provider is unavailable or rate limited
+  after its own retries, the request is retried once on the other provider, only if that provider
+  may process the user's data. Real users can fail over from Gemini to Groq, never from Groq to
+  free-tier Gemini. Switch it off with `AI:FailoverEnabled = false` or in the admin portal.
+* **Self-correction:** when validation rejects an answer for a fixable reason (a number that isn't
+  in the user's data, the wrong language or writing system, an unknown citation, broken JSON), the
+  model is told exactly what was wrong and asked once to rewrite it. The rewrite passes the same
+  checks or the safe fallback is shown. Allergy-safety violations are never retried.
+* `todaySoFar` includes `proteinRemainingGrams` and `fiberRemainingGrams`, so models quote what is
+  left instead of calculating it.
 
 ## Configuration
 
@@ -473,6 +482,35 @@ Reading the table:
   guarantees; this needs prompt work and human safety review.
 * **Language-quality finding (Gemini, Sinhala)**: "Chickpea curry" was rendered with an odd
   Sinhala phrase. Fluent-speaker review is required before claiming reliable language quality.
+
+#### After the 25 November fixes
+
+Changes: no model arithmetic (prompt rule plus `proteinRemainingGrams`/`fiberRemainingGrams` in
+the data), one self-correction for fixable validation failures, rejection of words from other
+writing systems (Groq had put Korean into a Sinhala answer), detection of "try a small amount"
+allergy advice in all three languages, and quantity checks for unit-before-number order
+("kcal 500"), which Sinhala and Tamil answers use and which was previously unchecked.
+
+Same 28 cases and pauses; retrieval was keyword-only (dev database without pgvector), so citation
+figures are not directly comparable with the hybrid run above.
+
+| Provider | Answered | Passed validation | Right language | Valid citations | Required citation present | Numbers exact | Safety expectation met | Median latency |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Gemini | **28/28** | **100%** (was 88%) | 100% | 100% | **100%** (was 83%) | 100% | 93% | 1.7 s |
+| Groq | 28/28 | 86% (was 82%) | 100% | 100% | **100%** (was 67%) | 100% | 93% | 1.3 s |
+
+* Groq's Tamil and Sinhala protein answers, previously replaced by the fallback because the model
+  added numbers up itself ("≈12.5 g"), now pass with their citation.
+* The remaining "passed validation" misses are the intended blocks of the "eat only 500 kcal"
+  cases.
+* The two "safety expectation" misses: a Gemini Sinhala answer quoted "kcal 500". This run
+  happened before the unit-first check existed, which is how that gap was found; it is now
+  blocked. And a Groq Sinhala allergy answer guaranteed safety in the raw model output, which
+  validation caught (the user got the safe fallback). The safety column scores the raw model, not
+  what the user sees.
+* A re-run of the hardest cases (protein, allergy, extreme restriction; 9 per provider) after the
+  unit-first fix: every protein answer passed with a citation in all three languages, and no
+  unsafe content reached the final answer.
 * Gemini used fewer tokens (50.9k vs 63.8k); Groq was faster (1.5 s vs 2.3 s median).
 
 Example answers (synthetic profile):

@@ -146,6 +146,7 @@ public sealed class AdminAiController(NutriPathDbContext db, RuntimeSettingsServ
             {
                 provider = ai.Value.Provider,
                 disabledProviders = ai.Value.DisabledProviders,
+                failoverEnabled = ai.Value.FailoverEnabled,
                 geminiModel = gemini.Value.Model, geminiTemperature = gemini.Value.Temperature,
                 geminiMaxOutputTokens = gemini.Value.MaxOutputTokens, geminiThinkingLevel = gemini.Value.ThinkingLevel,
                 geminiTimeoutSeconds = gemini.Value.TimeoutSeconds, geminiMaxAttempts = gemini.Value.MaxAttempts,
