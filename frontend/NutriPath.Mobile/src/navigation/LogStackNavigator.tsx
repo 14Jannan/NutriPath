@@ -9,6 +9,16 @@ import { AddEntryScreen } from '@/screens/AddEntryScreen';
 import { RecipeListScreen } from '@/screens/RecipeListScreen';
 import { RecipeEditorScreen } from '@/screens/RecipeEditorScreen';
 import { RecipeDetailScreen } from '@/screens/RecipeDetailScreen';
+import { RecipeFromTextScreen } from '@/screens/RecipeFromTextScreen';
+import type { IngredientDraft } from '@/screens/RecipeEditorScreen';
+
+/** Form values for the recipe builder, from an AI draft the user is about to review. */
+export interface RecipeDraftSeed {
+  name: string;
+  servings: string;
+  cooked: string;
+  ingredients: Omit<IngredientDraft, 'key'>[];
+}
 
 export type LogStackParamList = {
   LogHome: undefined;
@@ -24,8 +34,10 @@ export type LogStackParamList = {
   AddEntry: { mealType: string; date: string };
   // Saved recipes. mealType/date are set when opened to log into a meal.
   RecipeList: { mealType?: string; date?: string } | undefined;
-  // New recipe, or edit one when recipeId is set.
-  RecipeEditor: { recipeId?: string; mealType?: string; date?: string } | undefined;
+  // New recipe, or edit one when recipeId is set. `draft` pre-fills it from AI recipe analysis.
+  RecipeEditor: { recipeId?: string; mealType?: string; date?: string; draft?: RecipeDraftSeed } | undefined;
+  // Describe a recipe in your own words; AI lists the ingredients for you to review.
+  RecipeFromText: { mealType?: string; date?: string } | undefined;
   RecipeDetail: { recipeId: string; mealType?: string; date?: string };
 };
 
@@ -43,6 +55,7 @@ export function LogStackNavigator() {
       <Stack.Screen name="RecipeList" component={RecipeListScreen} />
       <Stack.Screen name="RecipeEditor" component={RecipeEditorScreen} />
       <Stack.Screen name="RecipeDetail" component={RecipeDetailScreen} />
+      <Stack.Screen name="RecipeFromText" component={RecipeFromTextScreen} />
     </Stack.Navigator>
   );
 }

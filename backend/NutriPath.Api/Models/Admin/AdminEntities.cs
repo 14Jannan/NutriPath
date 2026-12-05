@@ -144,6 +144,8 @@ public sealed class AiRequestMetric
     public int Citations { get; set; }
     public bool InsufficientEvidence { get; set; }
     public int ConfigVersion { get; set; }
+    /// <summary>Which AI task: "chat" or a template key such as "recipe-extraction@1".</summary>
+    [MaxLength(40)] public string Task { get; set; } = "chat";
 }
 
 /// <summary>Per-user override of the assistant token allowance.</summary>

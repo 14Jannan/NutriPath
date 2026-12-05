@@ -17,6 +17,7 @@ public static class FeatureFlags
     public const string CustomFoods = "foods.customFoods";
     public const string PrivacyRequests = "privacy.selfServiceRequests";
     public const string UsdaSync = "usda.sync";
+    public const string RecipeAnalysis = "ai.recipeAnalysis";
 
     public static readonly IReadOnlyList<FeatureFlagDefinition> All =
     [
@@ -26,6 +27,7 @@ public static class FeatureFlags
         new(CustomFoods, "Custom foods", "Users can add their own foods to log.", true, true),
         new(PrivacyRequests, "Data requests in the app", "Users can request a copy of their data or account deletion from the app.", true, true),
         new(UsdaSync, "USDA imports", "Administrators can import foods from USDA FoodData Central.", true, false),
+        new(RecipeAnalysis, "AI recipe analysis", "Users can describe a recipe in their own words and have AI list its ingredients for them to confirm. The AI assistant switch also stops it.", true, true),
     ];
 }
 

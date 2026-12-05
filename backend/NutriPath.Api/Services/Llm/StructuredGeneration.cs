@@ -51,22 +51,22 @@ public static class JsonSchemaCheck
                 }
                 break;
             case JsonArray array:
-                if (schema["minItems"] is JsonValue minItems && array.Count < minItems.GetValue<int>())
+                if (schema["minItems"] is JsonValue minItems && array.Count < Limit(minItems))
                     errors.Add($"{path}: needs at least {minItems} items.");
-                if (schema["maxItems"] is JsonValue maxItems && array.Count > maxItems.GetValue<int>())
+                if (schema["maxItems"] is JsonValue maxItems && array.Count > Limit(maxItems))
                     errors.Add($"{path}: at most {maxItems} items.");
                 if (schema["items"] is JsonObject itemSchema)
                     for (var i = 0; i < array.Count; i++) Check(array[i], itemSchema, $"{path}[{i}]", errors, max);
                 break;
             case JsonValue scalar when scalar.TryGetValue<string>(out var text):
-                if (schema["minLength"] is JsonValue minLength && text.Length < minLength.GetValue<int>())
+                if (schema["minLength"] is JsonValue minLength && text.Length < Limit(minLength))
                     errors.Add($"{path}: too short.");
-                if (schema["maxLength"] is JsonValue maxLength && text.Length > maxLength.GetValue<int>())
+                if (schema["maxLength"] is JsonValue maxLength && text.Length > Limit(maxLength))
                     errors.Add($"{path}: longer than {maxLength} characters.");
                 break;
             case JsonValue scalar when Number(scalar) is { } number:
-                if (schema["minimum"] is JsonValue min && number < min.GetValue<double>()) errors.Add($"{path}: must be at least {min}.");
-                if (schema["maximum"] is JsonValue maxValue && number > maxValue.GetValue<double>()) errors.Add($"{path}: must be at most {maxValue}.");
+                if (schema["minimum"] is JsonValue min && number < Limit(min)) errors.Add($"{path}: must be at least {min}.");
+                if (schema["maximum"] is JsonValue maxValue && number > Limit(maxValue)) errors.Add($"{path}: must be at most {maxValue}.");
                 break;
         }
     }
@@ -84,7 +84,15 @@ public static class JsonSchemaCheck
     };
 
     private static double? Number(JsonValue value) =>
-        value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<double>(out var d) ? d : null;
+        value.GetValueKind() == JsonValueKind.Number ? Limit(value) : null;
+
+    /// <summary>A number from a parsed reply or a schema built in code (int, long, decimal or double).</summary>
+    private static double Limit(JsonValue value) =>
+        value.TryGetValue<double>(out var d) ? d
+        : value.TryGetValue<int>(out var i) ? i
+        : value.TryGetValue<long>(out var l) ? l
+        : value.TryGetValue<decimal>(out var m) ? (double)m
+        : throw new InvalidOperationException("Schema limit is not a number.");
 
     private static string Describe(JsonNode? value) => value switch
     {

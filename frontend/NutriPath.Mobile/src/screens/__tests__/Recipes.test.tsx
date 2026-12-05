@@ -8,6 +8,7 @@ import { NutrientTable } from '@/components/NutrientTable';
 import { AddEntryScreen } from '@/screens/AddEntryScreen';
 import { RecipeDetailScreen } from '@/screens/RecipeDetailScreen';
 import { buildRecipeInput, parseAmount, IngredientDraft } from '@/screens/RecipeEditorScreen';
+import { RecipeFromTextScreen, toDraftSeed } from '@/screens/RecipeFromTextScreen';
 
 jest.setTimeout(30000); // the first render loads the icon library
 
@@ -28,6 +29,7 @@ jest.mock('@/api/recipesApi', () => ({
   getRecipePortion: jest.fn(),
   logRecipe: jest.fn(),
   analyzeRecipe: jest.fn(),
+  extractRecipe: jest.fn(),
 }));
 jest.mock('@/api/mealsApi', () => ({
   ...(jest.requireActual('@/api/mealsApi') as object),
@@ -84,6 +86,7 @@ describe('recipe input', () => {
       servings: 3,
       finalCookedWeightGrams: 750,
       expectedVersion: 2,
+      source: 'manual',
       ingredients: [{ foodId: 'f1', name: 'rice', quantity: 250, unit: 'g', state: 'raw', measuredQuantity: null, measuredUnit: null }],
     });
     expect(buildRecipeInput('', '3', '', [draft()])).toBeNull();
@@ -127,7 +130,7 @@ describe('AddEntryScreen', () => {
     meals.logMealItemInUnit.mockResolvedValue(undefined);
     await render(wrap(<AddEntryScreen />));
 
-    for (const title of ['Search foods', 'Scan a barcode', 'Add your own food', 'Build a recipe', 'Saved recipes'])
+    for (const title of ['Search foods', 'Scan a barcode', 'Add your own food', 'Build a recipe', 'Describe a recipe', 'Saved recipes'])
       expect(screen.getByLabelText(title)).toBeTruthy();
 
     await fireEvent.press(await screen.findByLabelText('Log Chicken curry again'));
@@ -181,5 +184,82 @@ describe('RecipeDetailScreen', () => {
     expect(screen.getByText(/Contains your allergens: Peanuts/)).toBeTruthy();
     expect(screen.queryByLabelText('Servings eaten')).toBeNull();
     expect(recipes.logRecipe).not.toHaveBeenCalled();
+  });
+});
+
+describe('RecipeFromTextScreen', () => {
+  const extraction: recipesApi.RecipeExtraction = {
+    status: 'needs_clarification',
+    recipeName: 'Chicken curry',
+    servings: 4,
+    finalCookedWeightGrams: null,
+    ingredients: [
+      {
+        position: 0,
+        name: 'chicken',
+        searchTerm: 'chicken breast, raw',
+        quantity: 500,
+        unit: 'g',
+        state: 'raw',
+        originalText: '500g chicken',
+        quantityFoundInText: true,
+        candidates: [
+          { foodId: 'c1', name: 'Chicken breast, raw', source: 'USDA', referenceAmount: 100, basis: 'g', calories: 120, isCustom: false },
+          { foodId: 'c2', name: 'Chicken thigh, raw', source: 'USDA', referenceAmount: 100, basis: 'g', calories: 177, isCustom: false },
+        ],
+        suggestedFoodId: 'c1',
+        questions: [],
+      },
+      {
+        position: 1,
+        name: 'oil',
+        searchTerm: 'coconut oil',
+        quantity: 2,
+        unit: 'tbsp',
+        state: 'unknown',
+        originalText: 'some oil',
+        quantityFoundInText: false,
+        candidates: [],
+        suggestedFoodId: null,
+        questions: ['How much oil?'],
+      },
+    ],
+    questions: [],
+    notes: [],
+    language: 'en',
+    promptVersion: 'recipe-extraction@1',
+    provider: 'Gemini',
+    requiresConfirmation: true,
+  };
+
+  it('leaves unverified amounts blank and uses only the foods the user chose', () => {
+    const seed = toDraftSeed(extraction, { 0: 'c2', 1: null });
+    expect(seed).toMatchObject({ name: 'Chicken curry', servings: '4', cooked: '' });
+    expect(seed.ingredients[0]).toMatchObject({ foodId: 'c2', foodName: 'Chicken thigh, raw', quantity: '500', unit: 'g', state: 'raw' });
+    expect(seed.ingredients[1]).toMatchObject({ foodId: null, quantity: '', unit: 'tbsp' });
+  });
+
+  it('reads the text, shows questions and opens the builder to review before anything is saved', async () => {
+    mockParams = { mealType: 'Dinner', date: '2026-12-05' };
+    recipes.extractRecipe.mockResolvedValue(extraction);
+    await render(wrap(<RecipeFromTextScreen />));
+
+    await fireEvent.changeText(screen.getByLabelText('Recipe description'), '500g chicken, some oil, serves 4');
+    await fireEvent.press(screen.getByLabelText('Language தமிழ்'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Read ingredients' }));
+    await waitFor(() => expect(recipes.extractRecipe).toHaveBeenCalledWith('500g chicken, some oil, serves 4', 'ta', undefined));
+
+    expect(await screen.findByText(/How much oil\?/)).toBeTruthy();
+    expect(screen.getByText(/isn't written as a number in your text/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Use Chicken thigh, raw for chicken'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Review and save' }));
+
+    expect(mockNavigation.replace).toHaveBeenCalledWith('RecipeEditor', {
+      mealType: 'Dinner',
+      date: '2026-12-05',
+      draft: expect.objectContaining({ name: 'Chicken curry' }),
+    });
+    const draft = (mockNavigation.replace.mock.calls[0] as unknown[])[1] as { draft: { ingredients: { foodId: string | null }[] } };
+    expect(draft.draft.ingredients.map((i) => i.foodId)).toEqual(['c2', null]);
   });
 });

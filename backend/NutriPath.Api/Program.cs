@@ -52,6 +52,7 @@ builder.Services.AddHttpClient<IPackagedFoodProvider, OpenFoodFactsProvider>(cli
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IMealService, MealService>();
 builder.Services.AddScoped<RecipeService>();
+builder.Services.AddScoped<RecipeExtractionService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IProfileInsightService, ProfileInsightService>();
 builder.Services.AddScoped<INutritionService, NutritionService>();

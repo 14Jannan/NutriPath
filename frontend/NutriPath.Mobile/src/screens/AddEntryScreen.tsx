@@ -54,6 +54,13 @@ export const ENTRY_METHODS: Method[] = [
     go: (nav, mealType, date) => nav.navigate('RecipeEditor', { mealType, date }),
   },
   {
+    key: 'describe',
+    icon: 'text-box-search-outline',
+    title: 'Describe a recipe',
+    detail: 'Write it in your own words; AI lists the ingredients for you to check',
+    go: (nav, mealType, date) => nav.navigate('RecipeFromText', { mealType, date }),
+  },
+  {
     key: 'saved',
     icon: 'book-open-variant',
     title: 'Saved recipes',

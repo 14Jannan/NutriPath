@@ -75,6 +75,74 @@ public sealed class RecipesController(RecipeService recipes) : ControllerBase
         return Ok(await recipes.LogAsync(CurrentUserId, id, request with { Date = date }));
     });
 
+    /// <summary>
+    /// Reads a recipe described in the user's own words (English, Tamil, Sinhala or mixed) into a
+    /// draft ingredient list with catalogue candidates and any questions to answer. Nothing is
+    /// saved and the text isn't stored: the user confirms the draft and saves it with POST /api/recipes,
+    /// where the backend calculates the nutrition. Uses the assistant allowance.
+    /// </summary>
+    /// <response code="429">The user's AI allowance is used up.</response>
+    /// <response code="503">AI recipe analysis is switched off or no provider may process this account.</response>
+    [HttpPost("extract")]
+    [ProducesResponseType<RecipeExtractionResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Extract([FromBody] RecipeExtractionRequest request,
+        [FromServices] RecipeExtractionService extraction, [FromServices] IAiUsageService usage,
+        [FromServices] ChatRequestGate gate, [FromServices] Services.Admin.PlatformSettingsStore platform,
+        [FromServices] Data.NutriPathDbContext db, [FromServices] Microsoft.Extensions.Options.IOptionsSnapshot<Models.AiSettings> ai)
+    {
+        if (!platform.IsEnabled(Services.Admin.FeatureFlags.Assistant) || !platform.IsEnabled(Services.Admin.FeatureFlags.RecipeAnalysis))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "AI recipe analysis is switched off right now. You can still build the recipe by hand." });
+        var language = request.Language?.Trim().ToLowerInvariant();
+        if (language is not (null or "" or "auto") && !Services.Multilingual.Languages.IsSupported(language))
+            return BadRequest(new { message = "Supported languages are en, ta, si and auto." });
+
+        var status = await usage.GetStatusAsync(CurrentUserId);
+        if (status.Locked)
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "You've reached your AI limit for now. It resets soon.", usage = status });
+        using var turn = gate.TryEnter(CurrentUserId);
+        if (turn is null) return Conflict(new { message = "Another AI request is still running. Please wait for it." });
+
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        async Task RecordFailureAsync(string outcome, int? httpStatus)
+        {
+            db.ChangeTracker.Clear();
+            db.AiRequestMetrics.Add(new Models.Admin.AiRequestMetric
+            {
+                UserId = CurrentUserId, Provider = ai.Value.Provider, Outcome = outcome, HttpStatus = httpStatus,
+                Task = Services.Llm.PromptLibrary.Get(Services.Llm.PromptLibrary.RecipeExtraction).Key,
+                LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            });
+            try { await db.SaveChangesAsync(); } catch (Microsoft.EntityFrameworkCore.DbUpdateException) { }
+        }
+
+        try
+        {
+            return Ok(await extraction.ExtractAsync(CurrentUserId, request with { Language = language is "auto" or "" ? null : language },
+                HttpContext.RequestAborted));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (RecipeExtractionFailedException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message, code = "extraction_failed" });
+        }
+        catch (Services.Llm.LlmProviderNotPermittedException)
+        {
+            await RecordFailureAsync("NotPermitted", null);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "AI recipe analysis isn't available for your account right now. You can build the recipe by hand.", code = "provider_not_permitted" });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            await RecordFailureAsync(ex is Services.Llm.LlmRateLimitedException ? "RateLimited" : "ProviderError",
+                ex is HttpRequestException { StatusCode: { } code } ? (int)code : null);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "AI recipe analysis is temporarily unavailable. Please try again." });
+        }
+    }
+
     private async Task<IActionResult> Run(Func<Task<IActionResult>> action)
     {
         try

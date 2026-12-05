@@ -344,6 +344,11 @@ namespace NutriPath.Api.Migrations
                     b.Property<int>("RetrievalMs")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Task")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<int>("TotalTokens")
                         .HasColumnType("integer");
 

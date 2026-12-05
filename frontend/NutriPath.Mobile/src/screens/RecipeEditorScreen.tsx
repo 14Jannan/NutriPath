@@ -61,7 +61,8 @@ export function buildRecipeInput(
   servings: string,
   cooked: string,
   drafts: IngredientDraft[],
-  expectedVersion?: number
+  expectedVersion?: number,
+  source: 'manual' | 'ai-assisted' = 'manual'
 ): RecipeInput | null {
   const s = parseAmount(servings);
   const c = cooked.trim() === '' ? null : parseAmount(cooked);
@@ -81,17 +82,21 @@ export function buildRecipeInput(
       measuredUnit: mq === null ? null : d.measuredUnit,
     });
   }
-  return { name: name.trim(), servings: s, finalCookedWeightGrams: c, ingredients, expectedVersion };
+  return { name: name.trim(), servings: s, finalCookedWeightGrams: c, ingredients, expectedVersion, source };
 }
 
 export function RecipeEditorScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<LogStackParamList>>();
-  const { recipeId, mealType, date } = useRoute<RouteProp<LogStackParamList, 'RecipeEditor'>>().params ?? {};
+  const { recipeId, mealType, date, draft } = useRoute<RouteProp<LogStackParamList, 'RecipeEditor'>>().params ?? {};
 
-  const [name, setName] = useState('');
-  const [servings, setServings] = useState('1');
-  const [cooked, setCooked] = useState('');
-  const [drafts, setDrafts] = useState<IngredientDraft[]>([]);
+  // Editing keeps the recipe's origin: one whose ingredients came from AI stays marked as such.
+  const [recipeSource, setRecipeSource] = useState<'manual' | 'ai-assisted'>('manual');
+  // An AI draft pre-fills the form; nothing is saved until the user reviews it and taps Save.
+  const [name, setName] = useState(draft?.name ?? '');
+  const [servings, setServings] = useState(draft?.servings ?? '1');
+  const [cooked, setCooked] = useState(draft?.cooked ?? '');
+  const [drafts, setDrafts] = useState<IngredientDraft[]>(() => (draft?.ingredients ?? []).map((d) => ({ ...d, key: newKey() })));
+  const source = draft ? 'ai-assisted' : recipeSource;
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(!!recipeId);
   const [analysis, setAnalysis] = useState<RecipeAnalysis | null>(null);
@@ -108,6 +113,7 @@ export function RecipeEditorScreen() {
         setServings(String(r.servings));
         setCooked(r.finalCookedWeightGrams != null ? String(r.finalCookedWeightGrams) : '');
         setVersion(r.version);
+        setRecipeSource(r.source === 'ai-assisted' ? 'ai-assisted' : 'manual');
         setDrafts(
           r.ingredients.map((i, index) => ({
             key: newKey(),
@@ -140,7 +146,10 @@ export function RecipeEditorScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipeId]);
 
-  const input = useMemo(() => buildRecipeInput(name, servings, cooked, drafts, version), [name, servings, cooked, drafts, version]);
+  const input = useMemo(
+    () => buildRecipeInput(name, servings, cooked, drafts, version, source),
+    [name, servings, cooked, drafts, version, source]
+  );
 
   // Live preview: the backend calculates; recalculated shortly after the last edit.
   const request = useRef(0);

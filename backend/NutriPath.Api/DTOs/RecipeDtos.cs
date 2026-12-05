@@ -59,3 +59,28 @@ public record RecipeVersionDto(int Version, DateTime CreatedAtUtc, decimal? Calo
 /// <summary>A food or recipe logged recently, for one-tap re-logging.</summary>
 public record RecentItemDto(string Kind, Guid? FoodId, Guid? RecipeId, string Name, decimal LastQuantity, string LastUnit,
     decimal? LastServings, DateTime LastLoggedAtUtc, int TimesLogged);
+
+/// <summary>A recipe described in the user's own words, for AI extraction. Nothing is saved.</summary>
+/// <param name="Text">The recipe as the user wrote it (English, Tamil, Sinhala or mixed). Max 4,000 characters.</param>
+/// <param name="Language">en, ta, si or auto: the language for questions and notes.</param>
+/// <param name="Answers">The user's answers to the questions from an earlier extraction of the same text.</param>
+public record RecipeExtractionRequest(string Text, string? Language = null, string? Answers = null);
+
+/// <summary>A catalogue food that may be the ingredient. Nutrients are per ReferenceAmount of Basis.</summary>
+public record FoodCandidateDto(Guid FoodId, string Name, string Source, decimal ReferenceAmount, string Basis, decimal Calories, bool IsCustom);
+
+/// <param name="QuantityFoundInText">False when the quantity doesn't appear as a number in the user's text: ask them to check it.</param>
+/// <param name="SuggestedFoodId">The closest catalogue match, for the user to confirm or change. Never used without confirmation.</param>
+public record ExtractedIngredientDto(
+    int Position, string Name, string SearchTerm, decimal? Quantity, string? Unit, string State, string OriginalText,
+    bool QuantityFoundInText, IReadOnlyList<FoodCandidateDto> Candidates, Guid? SuggestedFoodId, IReadOnlyList<string> Questions);
+
+/// <summary>
+/// The AI's reading of the recipe. A draft only: the user confirms ingredients, matches and amounts,
+/// then saves it through the normal recipe endpoints, where the backend calculates the nutrition.
+/// </summary>
+/// <param name="Status">ok, needs_clarification or not_a_recipe (decided by the backend from the extracted fields).</param>
+public record RecipeExtractionResponse(
+    string Status, string? RecipeName, decimal? Servings, decimal? FinalCookedWeightGrams,
+    IReadOnlyList<ExtractedIngredientDto> Ingredients, IReadOnlyList<string> Questions, IReadOnlyList<string> Notes,
+    string Language, string PromptVersion, string Provider, bool RequiresConfirmation = true);

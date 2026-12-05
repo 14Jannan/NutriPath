@@ -201,3 +201,49 @@ export async function getRecentItems(limit = 20): Promise<RecentItem[]> {
 export function nutrient(values: NutrientValue[] | null | undefined, key: string): NutrientValue | undefined {
   return values?.find((v) => v.key === key);
 }
+
+export interface FoodCandidate {
+  foodId: string;
+  name: string;
+  source: string;
+  referenceAmount: number;
+  basis: string;
+  calories: number;
+  isCustom: boolean;
+}
+
+export interface ExtractedIngredient {
+  position: number;
+  name: string;
+  searchTerm: string;
+  quantity: number | null;
+  unit: string | null;
+  state: 'raw' | 'cooked' | 'unknown';
+  originalText: string;
+  // False when the amount isn't written as a number in the user's text: ask them to check it.
+  quantityFoundInText: boolean;
+  candidates: FoodCandidate[];
+  // The closest catalogue match, for the user to confirm or change.
+  suggestedFoodId: string | null;
+  questions: string[];
+}
+
+/** The AI's reading of a recipe. A draft: nothing is saved until the user reviews and saves it. */
+export interface RecipeExtraction {
+  status: 'ok' | 'needs_clarification' | 'not_a_recipe';
+  recipeName: string | null;
+  servings: number | null;
+  finalCookedWeightGrams: number | null;
+  ingredients: ExtractedIngredient[];
+  questions: string[];
+  notes: string[];
+  language: string;
+  promptVersion: string;
+  provider: string;
+  requiresConfirmation: boolean;
+}
+
+export async function extractRecipe(text: string, language?: string, answers?: string): Promise<RecipeExtraction> {
+  const response = await apiClient.post<RecipeExtraction>('/api/recipes/extract', { text, language, answers }, { timeout: 60000 });
+  return response.data;
+}
