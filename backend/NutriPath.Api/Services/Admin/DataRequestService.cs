@@ -111,6 +111,15 @@ public sealed class DataRequestService(NutriPathDbContext db, IMessageProtector 
         var foods = await db.Foods.AsNoTracking().Where(f => f.CreatedByUserId == userId)
             .Select(f => new { f.Name, f.ServingSizeGrams, f.Calories, f.ProteinGrams, f.CarbsGrams, f.FatGrams, f.FiberGrams, f.SugarGrams, f.SodiumMilligrams, f.Allergens })
             .ToListAsync(ct);
+        var recipes = await db.Recipes.AsNoTracking().Where(r => r.OwnerUserId == userId).OrderBy(r => r.CreatedAtUtc)
+            .Select(r => new
+            {
+                r.Name, r.Description, r.Category, r.PreparationMethod, r.Servings, r.FinalCookedWeightGrams, r.DietaryTags,
+                r.Source, r.Version, r.CreatedAtUtc, r.UpdatedAtUtc, r.DeletedAtUtc,
+                ingredients = r.Ingredients.OrderBy(i => i.Position).Select(i => new { i.Name, i.Quantity, i.Unit, state = i.State.ToString(), i.FoodId, i.Note }),
+            }).ToListAsync(ct);
+        var portions = await db.FoodPortions.AsNoTracking().Where(f => f.CreatedByUserId == userId)
+            .Select(f => new { f.FoodId, f.Unit, f.Label, f.Amount }).ToListAsync(ct);
         var conversations = await db.AiConversations.AsNoTracking().Where(c => c.UserId == userId).OrderBy(c => c.StartedAtUtc)
             .Select(c => new { c.StartedAtUtc, messages = c.Messages.OrderBy(m => m.CreatedAtUtc).Select(m => new { m.Role, m.Content, m.CreatedAtUtc }).ToList() })
             .ToListAsync(ct);
@@ -130,6 +139,8 @@ public sealed class DataRequestService(NutriPathDbContext db, IMessageProtector 
             },
             meals,
             customFoods = foods,
+            recipes,
+            measuredPortions = portions,
             assistantConversations = conversations.Select(c => new
             {
                 c.StartedAtUtc,
@@ -158,6 +169,10 @@ public sealed class DataRequestService(NutriPathDbContext db, IMessageProtector 
         await db.AiConversations.Where(c => c.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.MealItems.Where(i => mealIds.Contains(i.MealId) || (i.FoodId != null && foodIds.Contains(i.FoodId.Value))).ExecuteDeleteAsyncSafe(db, ct);
         await db.Meals.Where(m => m.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
+        var recipeIds = db.Recipes.Where(r => r.OwnerUserId == userId).Select(r => r.Id);
+        await db.RecipeIngredients.Where(i => recipeIds.Contains(i.RecipeId)).ExecuteDeleteAsyncSafe(db, ct);
+        await db.RecipeVersions.Where(v => recipeIds.Contains(v.RecipeId)).ExecuteDeleteAsyncSafe(db, ct);
+        await db.Recipes.Where(r => r.OwnerUserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.FoodPortions.Where(p => p.CreatedByUserId == userId || (foodIds.Contains(p.FoodId))).ExecuteDeleteAsyncSafe(db, ct);
         await db.Foods.Where(f => f.CreatedByUserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.AiUsageRecords.Where(r => r.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);

@@ -25,6 +25,9 @@ public class NutriPathDbContext : DbContext
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<RefreshTokenRecord> RefreshTokens => Set<RefreshTokenRecord>();
     public DbSet<OtpChallenge> OtpChallenges => Set<OtpChallenge>();
+    public DbSet<Recipe> Recipes => Set<Recipe>();
+    public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
+    public DbSet<RecipeVersion> RecipeVersions => Set<RecipeVersion>();
     public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
     public DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
     public DbSet<AiConversation> AiConversations => Set<AiConversation>();
@@ -132,7 +135,28 @@ public class NutriPathDbContext : DbContext
             .OnDelete(DeleteBehavior.Cascade);
 
         ConfigureAuth(modelBuilder);
+        ConfigureRecipes(modelBuilder);
         ConfigureAdmin(modelBuilder);
+    }
+
+    private static void ConfigureRecipes(ModelBuilder b)
+    {
+        // Recipes are private: owned by one user and removed with the account.
+        b.Entity<Recipe>().HasOne<User>().WithMany().HasForeignKey(r => r.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Recipe>().HasIndex(r => new { r.OwnerUserId, r.DeletedAtUtc, r.UpdatedAtUtc });
+        b.Entity<Recipe>().Property(r => r.Version).IsConcurrencyToken();
+        b.Entity<Recipe>().HasMany(r => r.Ingredients).WithOne().HasForeignKey(i => i.RecipeId).OnDelete(DeleteBehavior.Cascade);
+
+        b.Entity<RecipeIngredient>().HasIndex(i => new { i.RecipeId, i.Position });
+        b.Entity<RecipeIngredient>().Property(i => i.State).HasConversion<string>().HasMaxLength(10);
+        // A food used in a recipe can't be deleted out from under it.
+        b.Entity<RecipeIngredient>().HasOne(i => i.Food).WithMany().HasForeignKey(i => i.FoodId).OnDelete(DeleteBehavior.Restrict);
+
+        b.Entity<RecipeVersion>().HasIndex(v => new { v.RecipeId, v.Version }).IsUnique();
+        b.Entity<RecipeVersion>().HasOne<Recipe>().WithMany().HasForeignKey(v => v.RecipeId).OnDelete(DeleteBehavior.Cascade);
+
+        // A logged recipe keeps its nutrient snapshot even if the recipe row ever goes.
+        b.Entity<MealItem>().HasOne<Recipe>().WithMany().HasForeignKey(i => i.RecipeId).OnDelete(DeleteBehavior.SetNull);
     }
 
     private static void ConfigureAuth(ModelBuilder b)

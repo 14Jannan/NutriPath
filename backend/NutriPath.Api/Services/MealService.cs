@@ -173,6 +173,32 @@ public class MealService : IMealService
         await _db.SaveChangesAsync();
     }
 
+    public async Task<List<RecentItemDto>> GetRecentAsync(Guid userId, int limit = 20)
+    {
+        var since = DateTime.UtcNow.AddDays(-30);
+        var rows = await _db.MealItems.AsNoTracking()
+            .Where(i => i.Meal!.UserId == userId && i.LoggedAtUtc >= since)
+            // Only foods still visible to this user and recipes not deleted.
+            .Where(i => (i.FoodId != null && !i.Food!.IsArchived && (i.Food.CreatedByUserId == null || i.Food.CreatedByUserId == userId))
+                     || (i.RecipeId != null && _db.Recipes.Any(r => r.Id == i.RecipeId && r.OwnerUserId == userId && r.DeletedAtUtc == null)))
+            .OrderByDescending(i => i.LoggedAtUtc)
+            .Take(300)
+            .Select(i => new
+            {
+                i.Kind, i.FoodId, i.RecipeId, Name = i.NameSnapshot ?? (i.Food != null ? i.Food.Name : "Recipe"),
+                i.QuantityGrams, i.QuantityUnit, i.OriginalQuantity, i.OriginalUnit, i.LoggedAtUtc,
+            })
+            .ToListAsync();
+        return rows.GroupBy(r => (r.Kind, r.FoodId, r.RecipeId))
+            .Select(g =>
+            {
+                var last = g.First();
+                return new RecentItemDto(last.Kind.ToString(), last.FoodId, last.RecipeId, last.Name, Round(last.QuantityGrams), last.QuantityUnit,
+                    last.OriginalUnit == "serving" ? last.OriginalQuantity : null, last.LoggedAtUtc, g.Count());
+            })
+            .Take(Math.Clamp(limit, 1, 50)).ToList();
+    }
+
     private static decimal Round(decimal value) => Math.Round(value, 1);
     private static string? Trim(string? value, int max) => value is null ? null : value.Length <= max ? value : value[..max];
 }

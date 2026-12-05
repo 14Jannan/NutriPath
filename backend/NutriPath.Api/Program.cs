@@ -51,6 +51,7 @@ builder.Services.AddHttpClient<IPackagedFoodProvider, OpenFoodFactsProvider>(cli
     client.DefaultRequestHeaders.UserAgent.ParseAdd("NutriPath/1.0 (+https://github.com/14Jannan/NutriPath)");
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IMealService, MealService>();
+builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IProfileInsightService, ProfileInsightService>();
 builder.Services.AddScoped<INutritionService, NutritionService>();

@@ -109,6 +109,8 @@ public class FoodSearchService : IFoodSearchService
         // past days' totals), so a food that's in the log stays.
         if (await _db.MealItems.AnyAsync(i => i.FoodId == foodId))
             throw new InvalidOperationException("This food is in your meal log, so it can't be deleted. Remove it from your log first.");
+        if (await _db.RecipeIngredients.AnyAsync(i => i.FoodId == foodId))
+            throw new InvalidOperationException("This food is used in one of your recipes, so it can't be deleted. Remove it from the recipe first.");
 
         _db.Foods.Remove(food);
         await _db.SaveChangesAsync();

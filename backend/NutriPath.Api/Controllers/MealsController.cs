@@ -68,6 +68,11 @@ public class MealsController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>Foods and recipes logged in the last 30 days, most recent first, for quick re-logging.</summary>
+    [HttpGet("recent")]
+    [ProducesResponseType<List<RecentItemDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> Recent([FromQuery] int limit = 20) => Ok(await _mealService.GetRecentAsync(CurrentUserId, limit));
+
     /// <summary>Deletes one logged item belonging to the current user.</summary>
     /// <response code="204">Deleted.</response>
     /// <response code="404">No such item for this user.</response>
