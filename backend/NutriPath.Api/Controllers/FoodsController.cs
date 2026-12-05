@@ -43,6 +43,32 @@ public class FoodsController : ControllerBase
         return Ok(results);
     }
 
+    /// <summary>
+    /// Adds a scanned packaged product to the food catalogue (per 100 g or 100 mL, attributed to
+    /// Open Food Facts) so it can be logged, and checks it against the user's allergies.
+    /// </summary>
+    /// <response code="404">Not in Open Food Facts. The app offers to add it from the label.</response>
+    /// <response code="422">Not enough nutrition data to log it reliably.</response>
+    [HttpPost("barcode/{barcode}/import")]
+    [ProducesResponseType<PackagedImportResult>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ImportBarcode(string barcode, [FromServices] PackagedFoodImporter importer,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await importer.ImportAsync(CurrentUserId, barcode, cancellationToken));
+        }
+        catch (PackagedFoodImporter.ImportException ex)
+        {
+            return StatusCode(ex.Status, new { message = ex.Message });
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException
+            || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            return StatusCode(503, new { message = "The packaged product provider is temporarily unavailable." });
+        }
+    }
+
     /// <summary>Looks up a packaged product by GTIN and returns source-attributed product data.</summary>
     [HttpGet("barcode/{barcode}")]
     public async Task<IActionResult> GetByBarcode(string barcode, [FromServices] PackagedFoodLookup lookup,

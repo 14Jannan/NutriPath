@@ -24,14 +24,16 @@ export function useLiveGoalsAnalysis(payload: UpdateGoalsPayload | null) {
 
   const key = payload ? JSON.stringify(payload) : null;
 
+  // No complete values yet: clear everything (during render, so there's no extra effect pass).
+  if (!key && (preview !== null || insight !== null || insightLoading || insightError !== null)) {
+    setPreview(null);
+    setInsight(null);
+    setInsightLoading(false);
+    setInsightError(null);
+  }
+
   useEffect(() => {
-    if (!key) {
-      setPreview(null);
-      setInsight(null);
-      setInsightLoading(false);
-      setInsightError(null);
-      return;
-    }
+    if (!key) return;
     const values = JSON.parse(key) as UpdateGoalsPayload;
 
     // Set by the cleanup, so responses for values the user has since

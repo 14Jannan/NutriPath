@@ -65,7 +65,7 @@ export function WeeklyScoreScreen() {
 
         {!loading && (error || !score) && (
           <Card>
-            <Text style={styles.emptyText}>Couldn't load your weekly score. Check that the backend is running.</Text>
+            <Text style={styles.emptyText}>Couldn&apos;t load your weekly score. Check that the backend is running.</Text>
           </Card>
         )}
 

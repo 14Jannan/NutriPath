@@ -4,7 +4,7 @@ import { afterEach, vi } from 'vitest';
 import { session } from '@/api/client';
 
 // Pages are lazily loaded chunks; the first import in a run can take longer than 1 s.
-configure({ asyncUtilTimeout: 5000 });
+configure({ asyncUtilTimeout: 15000 });
 
 // jsdom lacks these browser APIs used by Radix and recharts.
 if (!window.matchMedia) {

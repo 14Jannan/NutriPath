@@ -92,6 +92,9 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      - name: Lint
+        run: npm run lint
+
       - name: Test
         run: npm test -- --ci
 
@@ -124,3 +127,97 @@ jobs:
 
       - name: Build
         run: npx vite build
+
+  # Proves the production images build (see infrastructure/docker/docker-compose.prod.yml).
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: API image
+        run: docker build -f backend/NutriPath.Api/Dockerfile -t nutripath-api .
+
+      - name: Migration bundle image
+        run: docker build -f backend/NutriPath.Api/Dockerfile --target migrator -t nutripath-migrator .
+
+      - name: Portal and web server image
+        run: docker build -t nutripath-web frontend/NutriPath.Admin
+
+  # The admin portal in a real browser against a real API and database: a fresh administrator
+  # enrols their authenticator, then every module must load without a server error.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: nutripath_e2e
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Default: Host=127.0.0.1;Database=nutripath_e2e;Username=postgres;Password=postgres
+      # Throwaway values for this job only.
+      Jwt__Key: ci-only-jwt-signing-key-that-is-long-enough-0123456789
+      Encryption__MessageKey: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      Credentials__EncryptionKeys__1: ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=
+      Credentials__ActiveKeyVersion: '1'
+      RateLimits__AuthPermitPerMinute: '100'
+      NUTRIPATH_ADMIN_EMAIL: e2e-admin@nutripath.test
+      NUTRIPATH_ADMIN_PASSWORD: ci-e2e-admin-password-not-secret
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/NutriPath.Admin/package-lock.json
+
+      - name: Apply migrations
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.12
+          dotnet ef database update --project backend/NutriPath.Api
+
+      - name: Create the first administrator
+        run: dotnet run --project backend/NutriPath.Api --no-launch-profile -- admin bootstrap
+
+      - name: Start the API
+        run: |
+          dotnet run --project backend/NutriPath.Api --no-launch-profile --urls http://127.0.0.1:5092 > api.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:5092/api/app-status && exit 0; sleep 2; done
+          cat api.log; exit 1
+
+      - name: Install portal and browser
+        working-directory: frontend/NutriPath.Admin
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        working-directory: frontend/NutriPath.Admin
+        env:
+          NUTRIPATH_E2E_EMAIL: e2e-admin@nutripath.test
+          NUTRIPATH_E2E_PASSWORD: ci-e2e-admin-password-not-secret
+        run: |
+          npx vite --port 5173 --strictPort > vite.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:5173/ > /dev/null && break; sleep 1; done
+          npx playwright test
+
+      - name: Logs on failure
+        if: failure()
+        run: |
+          tail -n 200 api.log || true
+          tail -n 100 frontend/NutriPath.Admin/vite.log || true
+

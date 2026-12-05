@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View, useAnimatedValue } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Avatar } from '@/components/Avatar';
 import { AVATAR_GROUPS, AvatarOption } from '@/constants/avatars';
@@ -9,7 +9,7 @@ const TILE = 72;
 
 function AvatarTile({ avatar, selected, onPress }: { avatar: AvatarOption; selected: boolean; onPress: () => void }) {
   // A small "pop" when an avatar is picked.
-  const scale = useRef(new Animated.Value(1)).current;
+  const scale = useAnimatedValue(1);
   useEffect(() => {
     if (!selected) return;
     Animated.sequence([

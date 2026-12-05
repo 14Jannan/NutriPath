@@ -5,10 +5,12 @@ import { expect, test, type Page } from '@playwright/test';
 
 const email = process.env.NUTRIPATH_E2E_EMAIL ?? '';
 const password = process.env.NUTRIPATH_E2E_PASSWORD ?? '';
-const secret = process.env.NUTRIPATH_E2E_TOTP_SECRET ?? '';
+// Optional: for an administrator who has already set up an authenticator. A fresh administrator
+// (as in CI) enrols on first sign-in, and the key is read from the setup screen.
+let secret = process.env.NUTRIPATH_E2E_TOTP_SECRET ?? '';
 const shots = process.env.NUTRIPATH_E2E_SCREENSHOTS ?? path.resolve(import.meta.dirname, '../e2e-screenshots');
 
-test.skip(!email || !password || !secret, 'Set NUTRIPATH_E2E_EMAIL, NUTRIPATH_E2E_PASSWORD and NUTRIPATH_E2E_TOTP_SECRET.');
+test.skip(!email || !password, 'Set NUTRIPATH_E2E_EMAIL and NUTRIPATH_E2E_PASSWORD (and NUTRIPATH_E2E_TOTP_SECRET once enrolled).');
 
 function base32(input: string) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -52,8 +54,19 @@ async function signIn(page: Page) {
     if (outcome === 'mfa') break;
     await page.waitForTimeout(61_000);
   }
+  // First sign-in of a new administrator: the setup screen shows the key (grouped in fours).
+  const enrolling = await page.getByRole('heading', { name: 'Set up two-step verification' }).isVisible();
+  if (enrolling) secret = (await page.locator('code').first().innerText()).replace(/\s+/g, '');
+  if (!secret) throw new Error('This administrator is already enrolled: set NUTRIPATH_E2E_TOTP_SECRET.');
   await page.getByLabel('Authenticator code').fill(await freshCode(used));
   await page.getByRole('button', { name: /verify/i }).click();
+  // After enrolment the one-time recovery codes are shown before the portal.
+  if (enrolling) {
+    const saved = page.getByLabel(/saved these codes/i);
+    await saved.waitFor({ timeout: 30_000 });
+    await saved.check();
+    await page.getByRole('button', { name: /continue to the portal/i }).click();
+  }
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible({ timeout: 30_000 });
 }
 

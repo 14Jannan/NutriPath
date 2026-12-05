@@ -1,0 +1,15 @@
+# Build context for images built from the repository root (the API and its migrator).
+**/bin
+**/obj
+**/node_modules
+**/.vs
+**/.vscode
+**/*.user
+**/.env*
+!**/.env.example
+**/test-results
+**/e2e-screenshots
+frontend/NutriPath.Mobile
+infrastructure/embeddings/.venv
+infrastructure/embeddings/.model-cache
+.git

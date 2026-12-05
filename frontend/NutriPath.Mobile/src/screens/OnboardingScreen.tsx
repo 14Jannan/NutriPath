@@ -1,17 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Animated,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  type ScrollViewInstance,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Animated, KeyboardAvoidingView, Platform, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, TextInput, View, useAnimatedValue } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button } from '@/components/Button';
@@ -252,7 +240,7 @@ export function OnboardingScreen() {
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   // Each step slides and fades in.
-  const enter = useRef(new Animated.Value(1)).current;
+  const enter = useAnimatedValue(1);
   useEffect(() => {
     enter.setValue(0);
     Animated.timing(enter, { toValue: 1, duration: 260, useNativeDriver: true }).start();
@@ -268,8 +256,9 @@ export function OnboardingScreen() {
   const bmiValue = heightValid && weightKg && !bodyError ? bmi(heightNum, weightNum) : null;
   const range = heightValid ? healthyWeightRange(heightNum) : null;
 
-  const allergyList = combineKnownAndOther(allergies, otherAllergies);
-  const preferenceList = combineKnownAndOther(preferences, otherPreferences);
+  // Memoized on their inputs so the payload below only changes when the lists' contents can change.
+  const allergyList = useMemo(() => combineKnownAndOther(allergies, otherAllergies), [allergies, otherAllergies]);
+  const preferenceList = useMemo(() => combineKnownAndOther(preferences, otherPreferences), [preferences, otherPreferences]);
   const foodAnswered = (list: string[], other: string) =>
     list.length > 0 && (!list.includes(OTHER_OPTION) || other.trim().length > 0);
 
@@ -301,8 +290,7 @@ export function OnboardingScreen() {
             dietaryPreferences: preferenceList,
           }
         : null,
-    // Lists compared by content, not identity, to avoid re-running every render.
-    [step, ageNum, sex, heightNum, weightNum, activityLevel, goal, allergyList.join('|'), preferenceList.join('|')]
+    [step, ageNum, sex, heightNum, weightNum, activityLevel, goal, allergyList, preferenceList]
   );
   const { preview, insight, insightLoading, insightError } = useLiveGoalsAnalysis(payload);
 
@@ -385,7 +373,7 @@ export function OnboardingScreen() {
                 </View>
                 <Text style={styles.heroTitle}>{firstName ? `Hi ${firstName}!` : 'Welcome!'}</Text>
                 <Text style={styles.heroSubtitle}>
-                  Let's build your personal nutrition plan. It takes about a minute, and every number is calculated
+                  Let&apos;s build your personal nutrition plan. It takes about a minute, and every number is calculated
                   for you.
                 </Text>
                 <Card style={styles.benefits}>
@@ -483,8 +471,8 @@ export function OnboardingScreen() {
                   <View style={styles.notice}>
                     <MaterialCommunityIcons name="information-outline" size={18} color={colors.amberCaution} />
                     <Text style={styles.noticeText}>
-                      Your BMI is below the healthy range, so losing weight isn't usually recommended. Maintain or Gain
-                      may suit you better. Talk to a doctor if you're unsure.
+                      Your BMI is below the healthy range, so losing weight isn&apos;t usually recommended. Maintain or Gain
+                      may suit you better. Talk to a doctor if you&apos;re unsure.
                     </Text>
                   </View>
                 )}

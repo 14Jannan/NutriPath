@@ -68,7 +68,7 @@ export function ForgotPasswordScreen({ onCodeSent, onGoBack }: ForgotPasswordScr
           {!codeRequested ? (
             <>
               <Text style={styles.subtitle}>
-                Enter the email linked with your NutriPath account and we'll send a password
+                Enter the email linked with your NutriPath account and we&apos;ll send a password
                 reset link or 6-digit code.
               </Text>
               <TextField

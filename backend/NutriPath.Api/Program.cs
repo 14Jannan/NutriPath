@@ -33,6 +33,7 @@ builder.Services.AddScoped<IFoodLookupService, FoodLookupService>();
 // Remembers which terms were recently looked up in USDA (see FoodLookupService).
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<PackagedFoodLookup>();
+builder.Services.AddScoped<PackagedFoodImporter>();
 builder.Services.AddSingleton(_ => new System.Threading.RateLimiting.SlidingWindowRateLimiter(
     new System.Threading.RateLimiting.SlidingWindowRateLimiterOptions
     {
@@ -114,9 +115,15 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    // X-Forwarded-For gives the real client address, so per-IP rate limits (sign-in, AI) apply per
+    // user rather than to the proxy. It is honoured only from loopback and the proxies/networks
+    // listed here, so clients can't spoof it to dodge the limits.
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor;
     foreach (var address in builder.Configuration.GetSection("Https:KnownProxies").Get<string[]>() ?? [])
         options.KnownProxies.Add(IPAddress.Parse(address));
+    // CIDR ranges, e.g. the Docker network a reverse proxy runs in ("172.18.0.0/16").
+    foreach (var network in builder.Configuration.GetSection("Https:KnownNetworks").Get<string[]>() ?? [])
+        options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
 });
 
 builder.Services.AddRateLimiter(options =>

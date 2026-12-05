@@ -129,7 +129,7 @@ export function TodayDashboardScreen() {
 
         {!loading && error && (
           <Card>
-            <Text style={styles.emptyText}>Couldn't load this day's data. Check that the backend is running.</Text>
+            <Text style={styles.emptyText}>Couldn&apos;t load this day&apos;s data. Check that the backend is running.</Text>
           </Card>
         )}
 
@@ -139,7 +139,7 @@ export function TodayDashboardScreen() {
               <View style={styles.notice}>
                 <MaterialCommunityIcons name="information-outline" size={16} color={colors.secondary} />
                 <Text style={styles.noticeText}>
-                  Your daily targets aren't set yet. Set up your goals in the Profile tab to see them.
+                  Your daily targets aren&apos;t set yet. Set up your goals in the Profile tab to see them.
                 </Text>
               </View>
             )}

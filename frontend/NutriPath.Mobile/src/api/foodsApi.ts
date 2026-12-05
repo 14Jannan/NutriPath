@@ -54,3 +54,32 @@ export async function updateFood(id: string, food: NewFood): Promise<FoodSearchR
 export async function deleteFood(id: string): Promise<void> {
   await apiClient.delete(`/api/foods/${id}`);
 }
+
+export interface AllergyMatch {
+  allergy: string;
+  // "contains" (declared), "may contain" (traces) or "ingredient" (in the ingredient list).
+  level: 'contains' | 'may contain' | 'ingredient';
+}
+
+/** A scanned product saved to the catalogue (per 100 g or 100 mL), with this user's allergy check. */
+export interface PackagedImport {
+  food: FoodSearchResult;
+  barcode: string;
+  brand: string | null;
+  imageUrl: string | null;
+  ingredients: string | null;
+  allergens: string | null;
+  mayContain: string | null;
+  // True when the source declared no allergen information at all: unknown, not "none".
+  allergenInfoMissing: boolean;
+  allergyMatches: AllergyMatch[];
+  sourceName: string;
+  sourceUrl: string;
+  sourceUpdatedAt: string | null;
+  measurementBasis: string;
+}
+
+export async function importBarcode(barcode: string): Promise<PackagedImport> {
+  const response = await apiClient.post<PackagedImport>(`/api/foods/barcode/${encodeURIComponent(barcode)}/import`);
+  return response.data;
+}

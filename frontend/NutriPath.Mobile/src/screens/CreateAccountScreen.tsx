@@ -151,7 +151,7 @@ export function CreateAccountScreen({ onAccountCreated, onGoToLogin, onGoBack }:
               {agreedToTerms && <MaterialCommunityIcons name="check" size={14} color={colors.onPrimary} />}
             </View>
             <Text style={styles.termsText}>
-              I agree to NutriPath's Terms of Service and Privacy Policy.
+              I agree to NutriPath&apos;s Terms of Service and Privacy Policy.
             </Text>
           </Pressable>
 

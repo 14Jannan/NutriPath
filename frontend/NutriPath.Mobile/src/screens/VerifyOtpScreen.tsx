@@ -114,7 +114,7 @@ export function VerifyOtpScreen({ email, onVerified, onGoBack }: VerifyOtpScreen
         <Pressable onPress={handleResend} disabled={secondsLeft > 0} style={styles.resendRow}>
           <Text style={styles.resendText}>
             {secondsLeft > 0 ? (
-              <>Didn't receive the code? Resend in {minutes}:{seconds}</>
+              <>Didn&apos;t receive the code? Resend in {minutes}:{seconds}</>
             ) : (
               <Text style={styles.resendLink}>Resend code</Text>
             )}

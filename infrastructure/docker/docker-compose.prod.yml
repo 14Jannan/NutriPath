@@ -1,0 +1,128 @@
+# Production stack on one host (a VM or server with Docker). Run from the repository root:
+#   cp infrastructure/docker/.env.production.example infrastructure/docker/.env.production   (fill it in)
+#   docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file infrastructure/docker/.env.production up -d --build
+# See docs/deployment.md for DNS, first administrator, backups and restores.
+name: nutripath
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nutripath
+      POSTGRES_USER: nutripath
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nutripath -d nutripath"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+
+  # Applies EF Core migrations once, then exits. The API starts only after it succeeds.
+  migrate:
+    build:
+      context: ../..
+      dockerfile: backend/NutriPath.Api/Dockerfile
+      target: migrator
+    environment:
+      ConnectionStrings__Default: Host=db;Database=nutripath;Username=nutripath;Password=${POSTGRES_PASSWORD};GSS Encryption Mode=Disable
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+    networks: [backend]
+
+  api:
+    build:
+      context: ../..
+      dockerfile: backend/NutriPath.Api/Dockerfile
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Default: Host=db;Database=nutripath;Username=nutripath;Password=${POSTGRES_PASSWORD};GSS Encryption Mode=Disable
+      Knowledge__EmbeddingUrl: http://embeddings:8092/embed
+      # Must match the model the embeddings service loads (multilingual: English, Tamil, Sinhala).
+      Knowledge__EmbeddingModel: intfloat/multilingual-e5-small
+      # Trust X-Forwarded-For/Proto only from the proxy's Docker network.
+      Https__KnownNetworks__0: 172.30.0.0/24
+      Admin__PortalUrl: https://${NUTRIPATH_DOMAIN}
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    networks:
+      backend: {}
+      edge: { ipv4_address: 172.30.0.10 }
+
+  embeddings:
+    build:
+      context: ../embeddings
+    restart: unless-stopped
+    environment:
+      NUTRIPATH_EMBEDDING_MODEL: intfloat/multilingual-e5-small
+    volumes:
+      - model-cache:/models
+    networks: [backend]
+
+  # Caddy: HTTPS (automatic certificates), the admin portal, and /api for the portal and the app.
+  web:
+    build:
+      context: ../../frontend/NutriPath.Admin
+    restart: unless-stopped
+    environment:
+      NUTRIPATH_DOMAIN: ${NUTRIPATH_DOMAIN:?Set NUTRIPATH_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
+    networks:
+      edge: { ipv4_address: 172.30.0.2 }
+
+  # Nightly compressed pg_dump, keeping the last BACKUP_KEEP_DAYS days. Copy the backups volume
+  # off the server too (see docs/deployment.md): a backup on the same disk isn't enough.
+  backup:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: nutripath
+      PGDATABASE: nutripath
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          file=/backups/nutripath-$$(date -u +%Y%m%dT%H%M%SZ).dump
+          if pg_dump --format=custom --no-owner --file="$$file.partial"; then
+            mv "$$file.partial" "$$file" && echo "backup written: $$file"
+          else
+            rm -f "$$file.partial"; echo "backup FAILED" >&2
+          fi
+          find /backups -name 'nutripath-*.dump' -mtime +$$BACKUP_KEEP_DAYS -delete
+          sleep 86400
+        done
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [backend]
+
+networks:
+  backend: {}
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  db-data:
+  model-cache:
+  caddy-data:
+  caddy-config:
+  backups:

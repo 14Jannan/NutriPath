@@ -31,14 +31,25 @@ export function FoodSearchScreen() {
   const [slow, setSlow] = useState(false);
 
   // Only shown when a search runs long, so quick searches don't flicker.
+  if (!loading && slow) setSlow(false);
   useEffect(() => {
-    if (!loading) {
-      setSlow(false);
-      return;
-    }
+    if (!loading) return;
     const timer = setTimeout(() => setSlow(true), 1200);
     return () => clearTimeout(timer);
   }, [loading]);
+
+  // Too short to search: clear old results (during render, so there's no extra effect pass).
+  const shortQuery = query.trim().length < 2;
+  if (shortQuery && (results.length > 0 || loading)) {
+    setResults([]);
+    setLoading(false);
+  }
+  // A new searchable query shows the spinner straight away; the effect below fetches it.
+  const [searchedQuery, setSearchedQuery] = useState(query);
+  if (query !== searchedQuery) {
+    setSearchedQuery(query);
+    if (!shortQuery) setLoading(true);
+  }
 
   const addOwnFood = () => navigation.navigate('AddFood', { mealType, date, name: query.trim() || undefined });
 
@@ -47,17 +58,12 @@ export function FoodSearchScreen() {
   // them wasted the instant the next letter is typed. This waits 400ms
   // after the user STOPS typing before actually searching.
   useEffect(() => {
-    if (query.trim().length < 2) {
-      setResults([]);
-      setLoading(false);
-      return;
-    }
+    if (query.trim().length < 2) return;
 
     // Set by the cleanup below, so a slow response for an old query
     // can't overwrite the results for what the user has typed since.
     let cancelled = false;
 
-    setLoading(true);
     const timeoutId = setTimeout(() => {
       searchFoods(query.trim())
         .then((data) => {
@@ -87,6 +93,15 @@ export function FoodSearchScreen() {
           <MaterialCommunityIcons name="arrow-left" size={22} color={colors.onSurface} />
         </Pressable>
         <Text style={styles.headerTitle}>Add food to {mealType}</Text>
+        <Pressable
+          onPress={() => navigation.navigate('BarcodeScan', { mealType, date })}
+          style={styles.scanButton}
+          accessibilityRole="button"
+          accessibilityLabel="Scan a barcode"
+        >
+          <MaterialCommunityIcons name="barcode-scan" size={20} color={colors.primary} />
+          <Text style={styles.scanText}>Scan</Text>
+        </Pressable>
       </View>
 
       <View style={styles.searchBar}>
@@ -112,14 +127,14 @@ export function FoodSearchScreen() {
           query.trim().length >= 2 && !loading ? (
             <View style={styles.emptyBlock}>
               <MaterialCommunityIcons name="food-off-outline" size={36} color={colors.outline} />
-              <Text style={styles.emptyText}>No foods found for "{query}"</Text>
+              <Text style={styles.emptyText}>No foods found for &quot;{query}&quot;</Text>
               <Text style={styles.emptyHint}>
-                Local dishes like kottu or hoppers aren't in the USDA database. You can add your own with the
+                Local dishes like kottu or hoppers aren&apos;t in the USDA database. You can add your own with the
                 nutrition from a label or a trusted source.
               </Text>
               <Pressable style={styles.addOwnButton} onPress={addOwnFood} accessibilityRole="button">
                 <MaterialCommunityIcons name="plus" size={18} color={colors.onPrimary} />
-                <Text style={styles.addOwnButtonText}>Add "{query.trim()}" as your own food</Text>
+                <Text style={styles.addOwnButtonText}>Add &quot;{query.trim()}&quot; as your own food</Text>
               </Pressable>
             </View>
           ) : undefined
@@ -128,7 +143,7 @@ export function FoodSearchScreen() {
           results.length > 0 && !loading ? (
             <Pressable style={styles.addOwnLink} onPress={addOwnFood} accessibilityRole="button">
               <MaterialCommunityIcons name="plus-circle-outline" size={18} color={colors.primary} />
-              <Text style={styles.addOwnLinkText}>Can't find it? Add your own food</Text>
+              <Text style={styles.addOwnLinkText}>Can&apos;t find it? Add your own food</Text>
             </Pressable>
           ) : undefined
         }
@@ -158,7 +173,12 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.margin, height: 56 },
   backButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...typography.headlineMd, fontSize: 16, color: colors.onSurface },
+  headerTitle: { ...typography.headlineMd, fontSize: 16, color: colors.onSurface, flex: 1 },
+  scanButton: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: spacing.sm, height: 36,
+    borderRadius: radii.pill, backgroundColor: colors.secondaryFixed,
+  },
+  scanText: { ...typography.labelLg, color: colors.primary },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',

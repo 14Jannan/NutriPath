@@ -30,3 +30,5 @@ infrastructure/docker/**/*.log
 *.suo
 Thumbs.db
 .DS_Store
+# Production secrets (the .example file is committed)
+infrastructure/docker/.env.production

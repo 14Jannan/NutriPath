@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, LayoutChangeEvent, StyleSheet, Text, View, useAnimatedValue } from 'react-native';
 import Svg, { Circle, Ellipse, Line, Path, Rect } from 'react-native-svg';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, typography, radii } from '@/theme';
@@ -31,11 +31,11 @@ export function DailyRhythmAnimation() {
   const [scale, setScale] = useState(1);
   const [reduceMotion, setReduceMotion] = useState(false);
 
-  const lift = useRef(new Animated.Value(0)).current; // arm: 0 resting, 1 at mouth
-  const chew = useRef(new Animated.Value(1)).current; // mouth scaleY
-  const rest = useRef(new Animated.Value(0)).current; // 0 awake/day, 1 asleep/night
-  const holding = useRef(new Animated.Value(0)).current; // 0 spoon, 1 glass
-  const zs = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
+  const lift = useAnimatedValue(0); // arm: 0 resting, 1 at mouth
+  const chew = useAnimatedValue(1); // mouth scaleY
+  const rest = useAnimatedValue(0); // 0 awake/day, 1 asleep/night
+  const holding = useAnimatedValue(0); // 0 spoon, 1 glass
+  const [zs] = useState(() => [0, 1, 2].map(() => new Animated.Value(0)));
 
   useEffect(() => {
     let mounted = true;

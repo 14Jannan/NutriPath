@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Modal, Pressable, StyleSheet, Text, View, useAnimatedValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ConfirmRequest, NotificationType, subscribe, Toast } from '@/notifications/notify';
@@ -17,7 +17,7 @@ const LOOK: Record<NotificationType, { icon: keyof typeof MaterialCommunityIcons
 
 /** One toast: slides down from the top, auto-hides, tap to dismiss. */
 function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }) {
-  const anim = useRef(new Animated.Value(0)).current;
+  const anim = useAnimatedValue(0);
 
   useEffect(() => {
     Animated.timing(anim, { toValue: 1, duration: 200, useNativeDriver: true }).start();

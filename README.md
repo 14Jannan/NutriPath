@@ -36,6 +36,21 @@ cd backend/NutriPath.Api && dotnet run -- admin bootstrap   # first SuperAdmin
 
 See [Admin portal](docs/admin-portal.md) for security, roles, API key encryption, setup and rollback.
 
+## Barcode scanning
+
+In the app, **Log → Add food → Scan** reads a packaged product's barcode (EAN-13, EAN-8, UPC-A,
+UPC-E) or accepts the number typed in. The API looks the product up in
+[Open Food Facts](https://world.openfoodfacts.org), saves it to the food catalogue per 100 g
+(attributed to Open Food Facts, ODbL), and checks it against the user's allergies, including
+"may contain" traces. Missing allergen data is shown as unknown, never as allergen-free. Products
+that aren't found, or lack nutrition data, can be added from the label instead.
+
+## Deploying
+
+`infrastructure/docker/docker-compose.prod.yml` runs the whole stack on one server: HTTPS (Caddy),
+the admin portal, the API, PostgreSQL with pgvector, the embedding worker, migrations and nightly
+backups. See [Deploying NutriPath](docs/deployment.md), including mobile builds with EAS.
+
 ## Multilingual assistant (English, Tamil, Sinhala)
 
 The assistant answers in English, Tamil or Sinhala, including code-mixed and

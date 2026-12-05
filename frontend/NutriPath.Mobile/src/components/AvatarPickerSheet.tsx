@@ -19,10 +19,12 @@ interface AvatarPickerSheetProps {
 export function AvatarPickerSheet({ visible, current, saving, onClose, onSave }: AvatarPickerSheetProps) {
   const [choice, setChoice] = useState<string | null>(current);
 
-  // Start from the current avatar each time the sheet opens.
-  useEffect(() => {
+  // Start from the current avatar each time the sheet opens (adjusted during render, not in an effect).
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (visible) setChoice(current);
-  }, [visible, current]);
+  }
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>

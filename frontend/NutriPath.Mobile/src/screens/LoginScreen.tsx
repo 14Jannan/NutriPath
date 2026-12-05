@@ -94,7 +94,7 @@ export function LoginScreen({
           <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
             <Button label={isSubmitting ? 'Logging in...' : 'Log In'} onPress={handleSubmit} />
             <View style={styles.signUpRow}>
-              <Text style={styles.signUpText}>Don't have an account? </Text>
+              <Text style={styles.signUpText}>Don&apos;t have an account? </Text>
               <Pressable onPress={onGoToCreateAccount}>
                 <Text style={styles.signUpLink}>Create one</Text>
               </Pressable>

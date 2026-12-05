@@ -71,25 +71,40 @@ export function ChatHistorySheet({ visible, currentConversationId, onClose, onOp
       .finally(() => setLoading(false));
   }, [t]);
 
-  // Fresh list every time the sheet opens.
-  useEffect(() => {
+  // Fresh list every time the sheet opens: the search resets during render, the list loads in an effect.
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (visible) {
       setQuery('');
       setResults(null);
-      loadConversations();
     }
+  }
+  useEffect(() => {
+    // Fetching data when the sheet opens is what effects are for; loadConversations sets its
+    // loading flag before the request starts.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (visible) loadConversations();
   }, [visible, loadConversations]);
+
+  // Too short to search: clear any old results (during render, so there's no extra effect pass).
+  const shortQuery = query.trim().length < 2;
+  if (shortQuery && (results !== null || searching)) {
+    setResults(null);
+    setSearching(false);
+  }
+  // A new searchable query shows the spinner straight away; the effect below runs the search.
+  const [searchedQuery, setSearchedQuery] = useState(query);
+  if (query !== searchedQuery) {
+    setSearchedQuery(query);
+    if (!shortQuery) setSearching(true);
+  }
 
   // Search as the user types, once they pause.
   useEffect(() => {
     const term = query.trim();
-    if (term.length < 2) {
-      setResults(null);
-      setSearching(false);
-      return;
-    }
+    if (term.length < 2) return;
     let stale = false;
-    setSearching(true);
     const timer = setTimeout(() => {
       aiApi
         .searchChats(term)

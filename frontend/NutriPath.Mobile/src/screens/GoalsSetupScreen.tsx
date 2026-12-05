@@ -100,8 +100,9 @@ export function GoalsSetupScreen() {
   const bmiValue = !bodyError && heightValid && weightKg ? bmi(heightNum, weightNum) : null;
   const range = heightValid ? healthyWeightRange(heightNum) : null;
 
-  const allergyList = combineKnownAndOther(allergies, otherAllergies);
-  const preferenceList = combineKnownAndOther(preferences, otherPreferences);
+  // Memoized on their inputs so the payload below only changes when the lists' contents can change.
+  const allergyList = useMemo(() => combineKnownAndOther(allergies, otherAllergies), [allergies, otherAllergies]);
+  const preferenceList = useMemo(() => combineKnownAndOther(preferences, otherPreferences), [preferences, otherPreferences]);
 
   // Only complete, plausible values are analysed; anything else clears the cards.
   const livePayload = useMemo<UpdateGoalsPayload | null>(
@@ -118,8 +119,7 @@ export function GoalsSetupScreen() {
             dietaryPreferences: preferenceList,
           }
         : null,
-    // The lists are compared by content, not identity, to avoid re-running every render.
-    [ageNum, heightNum, weightNum, sex, activityLevel, goal, allergyList.join('|'), preferenceList.join('|')]
+    [ageNum, heightNum, weightNum, sex, activityLevel, goal, allergyList, preferenceList]
   );
   const { preview, insight, insightLoading, insightError } = useLiveGoalsAnalysis(livePayload);
 
