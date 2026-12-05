@@ -45,3 +45,27 @@ export async function downloadExport(id: string): Promise<string> {
   const { data } = await apiClient.get<unknown>(`/api/account/data-requests/${id}/export`, { responseType: 'text', transformResponse: (raw) => raw });
   return typeof data === 'string' ? data : JSON.stringify(data, null, 2);
 }
+
+/** A device signed in to this account. Signing one out ends it on its next request. */
+export interface DeviceSession {
+  id: string;
+  deviceName: string;
+  // 'native' (the app) or 'web'
+  client: string;
+  createdAtUtc: string;
+  lastUsedAtUtc: string;
+  isCurrent: boolean;
+}
+
+export async function listSessions(): Promise<DeviceSession[]> {
+  const response = await apiClient.get<DeviceSession[]>('/api/account/sessions');
+  return response.data;
+}
+
+export async function revokeSession(id: string): Promise<void> {
+  await apiClient.delete(`/api/account/sessions/${id}`);
+}
+
+export async function revokeOtherSessions(): Promise<void> {
+  await apiClient.post('/api/account/sessions/revoke-others');
+}

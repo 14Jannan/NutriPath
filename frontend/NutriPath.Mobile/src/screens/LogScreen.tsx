@@ -5,7 +5,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Card } from '@/components/Card';
-import { deleteMealItem, getDailyMeals, DailyMeals, MealItemResponse } from '@/api/mealsApi';
+import { deleteMealItem, describeLoggedAmount, getDailyMeals, DailyMeals, MealItemResponse } from '@/api/mealsApi';
 import { LogStackParamList } from '@/navigation/LogStackNavigator';
 import { addDaysIso, describeDay, todayIso } from '@/utils/date';
 import { confirmAction, showAlert } from '@/utils/alert';
@@ -61,7 +61,7 @@ export function LogScreen() {
   function handleDelete(item: MealItemResponse) {
     confirmAction(
       'Remove this item?',
-      `${item.foodName} (${item.quantityGrams}g)`,
+      `${item.foodName} (${describeLoggedAmount(item)})`,
       'Remove',
       async () => {
         try {
@@ -101,6 +101,11 @@ export function LogScreen() {
           </Pressable>
         </View>
 
+        <Pressable style={styles.recipesLink} onPress={() => navigation.navigate('RecipeList')} accessibilityRole="button">
+          <MaterialCommunityIcons name="book-open-variant" size={18} color={colors.primary} />
+          <Text style={styles.addButtonText}>My recipes</Text>
+        </Pressable>
+
         {MEAL_WINDOWS.map((window) => {
           const { mealType } = window;
           const group = findMealGroup(mealType);
@@ -126,7 +131,7 @@ export function LogScreen() {
                 <View key={item.id} style={styles.itemRow}>
                   <Text style={styles.itemName}>{item.foodName}</Text>
                   <Text style={styles.itemDetail}>
-                    {item.quantityGrams}g · {Math.round(item.calories)} kcal
+                    {describeLoggedAmount(item)} · {Math.round(item.calories)} kcal
                   </Text>
                   <Pressable
                     onPress={() => handleDelete(item)}
@@ -141,10 +146,10 @@ export function LogScreen() {
 
               <Pressable
                 style={styles.addButton}
-                onPress={() => navigation.navigate('FoodSearch', { mealType, date })}
+                onPress={() => navigation.navigate('AddEntry', { mealType, date })}
               >
                 <MaterialCommunityIcons name="plus" size={16} color={colors.primary} />
-                <Text style={styles.addButtonText}>Add food to {mealType}</Text>
+                <Text style={styles.addButtonText}>Add to {mealType}</Text>
               </Pressable>
             </Card>
           );
@@ -187,4 +192,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   addButtonText: { ...typography.labelMd, color: colors.primary },
+  recipesLink: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-end', paddingVertical: 4, marginBottom: spacing.xs },
 });

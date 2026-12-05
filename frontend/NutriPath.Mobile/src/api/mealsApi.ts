@@ -51,6 +51,24 @@ export async function logMealItem(foodId: string, quantityGrams: number, mealTyp
   await apiClient.post('/api/meals/items', { foodId, quantityGrams, mealType, date });
 }
 
+// Logs an amount in any unit (g, ml, tbsp, piece, ...). The server converts it, and answers 422
+// with needsMeasurement when it can't (e.g. mL of a per-gram food with no known density).
+export async function logMealItemInUnit(
+  foodId: string,
+  quantity: number,
+  unit: string,
+  mealType: string,
+  date: string = todayIso()
+) {
+  await apiClient.post('/api/meals/items', { foodId, quantityGrams: 0, quantity, unit, mealType, date });
+}
+
+/** How a logged item's amount reads: "1.5 serving", "200 ml", "150 g". */
+export function describeLoggedAmount(item: MealItemResponse): string {
+  if (item.originalQuantity != null && item.originalUnit) return `${item.originalQuantity} ${item.originalUnit}`;
+  return `${item.quantityGrams}${item.quantityUnit ?? 'g'}`;
+}
+
 export async function getDailyMeals(date: string = todayIso()): Promise<DailyMeals> {
   const response = await apiClient.get<DailyMeals>('/api/meals/daily', { params: { date } });
   return response.data;

@@ -10,6 +10,7 @@ import { Avatar } from '@/components/Avatar';
 import { AvatarPickerSheet } from '@/components/AvatarPickerSheet';
 import { MealRemindersCard } from '@/components/MealRemindersCard';
 import { DataRequestsCard } from '@/components/DataRequestsCard';
+import { SessionsCard } from '@/components/SessionsCard';
 import { describeApiError } from '@/api/client';
 import { showAlert } from '@/utils/alert';
 import { useAuth } from '@/context/AuthContext';
@@ -132,6 +133,7 @@ export function ProfileScreen() {
 
         <MealRemindersCard />
         <DataRequestsCard />
+        <SessionsCard />
 
         {sources.length > 0 && (
           <Card style={{ marginTop: spacing.sm }}>
