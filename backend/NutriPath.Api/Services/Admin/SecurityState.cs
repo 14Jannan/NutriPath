@@ -21,6 +21,7 @@ public sealed class SecurityState(IMemoryCache cache, IServiceScopeFactory scope
 
     public void Invalidate(Guid userId) => cache.Remove(("user-state", userId));
     public void InvalidateSession(Guid sessionId) => cache.Remove(("admin-session", sessionId));
+    public void InvalidateUserSession(Guid sessionId) => cache.Remove(("user-session", sessionId));
 
     public async Task<string?> RejectReasonAsync(ClaimsPrincipal principal, bool admin)
     {
@@ -42,7 +43,24 @@ public sealed class SecurityState(IMemoryCache cache, IServiceScopeFactory scope
         // Consumer tokens issued before stamps existed carry none; they expire within minutes.
         if ((admin || stamp is not null) && stamp != state.Stamp) return "stale security stamp";
 
-        if (!admin) return null;
+        if (!admin)
+        {
+            // Consumer tokens carry their device session; revoking that device ends its token
+            // within the cache window. Tokens issued before device sessions existed carry none.
+            var sid = principal.FindFirstValue(JwtTokenService.SessionClaim);
+            if (sid is null) return null;
+            if (!Guid.TryParse(sid, out var userSessionId)) return "invalid session";
+            var live = await cache.GetOrCreateAsync(("user-session", userSessionId), async entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = CacheFor;
+                using var scope = scopes.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<NutriPathDbContext>();
+                var now = DateTime.UtcNow;
+                return await db.UserSessions.AsNoTracking()
+                    .AnyAsync(s => s.Id == userSessionId && s.UserId == userId && s.RevokedAtUtc == null && s.ExpiresAtUtc > now);
+            });
+            return live ? null : "session revoked";
+        }
         if (!Guid.TryParse(principal.FindFirstValue(AdminTokenService.SessionClaim), out var sessionId))
             return "missing session";
         var active = await cache.GetOrCreateAsync(("admin-session", sessionId), async entry =>

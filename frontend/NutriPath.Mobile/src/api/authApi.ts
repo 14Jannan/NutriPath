@@ -8,6 +8,12 @@ export async function verifyOtp(email: string, code: string) {
   await apiClient.post('/api/auth/verify-otp', { email, code });
 }
 
+// Sends a new code. The server allows one a minute and always answers the same way, so this
+// never reveals whether the email has an account.
+export async function resendVerification(email: string) {
+  await apiClient.post('/api/auth/resend-verification', { email });
+}
+
 export const login = loginSession;
 
 export async function forgotPassword(email: string) {

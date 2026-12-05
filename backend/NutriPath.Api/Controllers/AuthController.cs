@@ -23,6 +23,9 @@ public class AuthController(
 
     private bool IsWeb => Request.Headers.ContainsKey(WebHeader);
 
+    private ClientInfo Client => new(Request.Headers["X-Device-Name"].FirstOrDefault(),
+        Request.Headers.UserAgent.FirstOrDefault(), IsWeb);
+
     private bool IsTrustedSessionRequest()
     {
         if (!IsWeb)
@@ -52,7 +55,7 @@ public class AuthController(
         options.MaxAge = TimeSpan.FromDays(jwtSettings.Value.RefreshTokenDays);
         Response.Cookies.Append(RefreshCookie, session.RefreshToken, options);
         return Ok(new { session.AccessToken, session.AccessTokenExpiresAtUtc,
-            session.UserId, session.Email, session.FullName, session.IsAdmin });
+            session.UserId, session.Email, session.FullName, session.IsAdmin, session.SessionId });
     }
 
     /// <summary>Creates an account and emails a 6-digit verification code.</summary>
@@ -65,7 +68,7 @@ public class AuthController(
         try
         {
             await authService.RegisterAsync(request);
-            return Ok(new { message = "Registered. Check the server console for your verification code." });
+            return Ok(new { message = "Registered. Check your email for the verification code." });
         }
         catch (InvalidOperationException ex)
         {
@@ -88,6 +91,14 @@ public class AuthController(
         }
     }
 
+    /// <summary>Sends a new verification code (at most once a minute and 10 times a day; always returns 200).</summary>
+    [HttpPost("resend-verification")]
+    public async Task<IActionResult> ResendVerification([FromBody] ResendVerificationRequest request)
+    {
+        await authService.ResendVerificationAsync(request.Email);
+        return Ok(new { message = "If the account still needs verification, a new code has been sent." });
+    }
+
     /// <summary>Signs in a verified user and returns an access token and refresh token.</summary>
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
@@ -95,7 +106,7 @@ public class AuthController(
         if (!IsTrustedSessionRequest()) return StatusCode(StatusCodes.Status403Forbidden);
         try
         {
-            return SessionResponse(await authService.LoginAsync(request));
+            return SessionResponse(await authService.LoginAsync(request, Client));
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -121,7 +132,7 @@ public class AuthController(
 
         try
         {
-            return SessionResponse(await authService.RefreshAsync(new RefreshRequest(refreshToken)));
+            return SessionResponse(await authService.RefreshAsync(new RefreshRequest(refreshToken), Client));
         }
         catch (UnauthorizedAccessException ex)
         {

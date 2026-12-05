@@ -60,13 +60,16 @@ export function VerifyOtpScreen({ email, onVerified, onGoBack }: VerifyOtpScreen
     }
   }
 
-  function handleResend() {
+  async function handleResend() {
     setSecondsLeft(120);
     setDigits(Array(CODE_LENGTH).fill(''));
     inputRefs.current[0]?.focus();
-    // A dedicated resend-code endpoint doesn't exist yet — flagging the
-    // gap rather than silently pretending this works.
-    showAlert('Resend not yet implemented', 'A dedicated resend-code endpoint is a good next addition.', 'info');
+    try {
+      await authApi.resendVerification(email);
+      showAlert('Code sent', 'If your account still needs verifying, a new code is on its way. Older codes stop working.', 'info');
+    } catch (error: any) {
+      showAlert("Couldn't resend", error.response?.data?.message ?? 'Please try again in a minute.');
+    }
   }
 
   const minutes = Math.floor(secondsLeft / 60);

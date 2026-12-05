@@ -22,6 +22,9 @@ public class NutriPathDbContext : DbContext
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<MealItem> MealItems => Set<MealItem>();
     public DbSet<FoodPortion> FoodPortions => Set<FoodPortion>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<RefreshTokenRecord> RefreshTokens => Set<RefreshTokenRecord>();
+    public DbSet<OtpChallenge> OtpChallenges => Set<OtpChallenge>();
     public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
     public DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
     public DbSet<AiConversation> AiConversations => Set<AiConversation>();
@@ -128,7 +131,25 @@ public class NutriPathDbContext : DbContext
             .HasForeignKey(p => p.CreatedByUserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        ConfigureAuth(modelBuilder);
         ConfigureAdmin(modelBuilder);
+    }
+
+    private static void ConfigureAuth(ModelBuilder b)
+    {
+        b.Entity<UserSession>().HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<UserSession>().HasIndex(s => new { s.UserId, s.RevokedAtUtc });
+        b.Entity<UserSession>().HasMany(s => s.Tokens).WithOne(t => t.Session).HasForeignKey(t => t.SessionId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<RefreshTokenRecord>().HasIndex(t => t.TokenHash).IsUnique();
+        // Only one request can exchange a given refresh token.
+        b.Entity<RefreshTokenRecord>().Property(t => t.UsedAtUtc).IsConcurrencyToken();
+
+        b.Entity<OtpChallenge>().HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<OtpChallenge>().HasIndex(c => new { c.UserId, c.Purpose, c.CreatedAtUtc });
+        b.Entity<OtpChallenge>().Property(c => c.Purpose).HasConversion<string>().HasMaxLength(20);
+        // Single use and attempt counting hold under concurrent verification.
+        b.Entity<OtpChallenge>().Property(c => c.FailedAttempts).IsConcurrencyToken();
+        b.Entity<OtpChallenge>().Property(c => c.ConsumedAtUtc).IsConcurrencyToken();
     }
 
     private static void ConfigureAdmin(ModelBuilder b)

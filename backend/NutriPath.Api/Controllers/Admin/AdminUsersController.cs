@@ -65,7 +65,12 @@ public sealed class AdminUsersController(NutriPathDbContext db, AccountControl a
             suspendedAtUtc = user.SuspendedAtUtc,
             suspensionReason = user.SuspensionReason,
             lockedUntilUtc = user.LockoutEndUtc > DateTime.UtcNow ? user.LockoutEndUtc : null,
-            mobileSessionActive = user.RefreshTokenHash != null && user.RefreshTokenExpiresAtUtc > DateTime.UtcNow,
+            mobileSessionActive = (user.RefreshTokenHash != null && user.RefreshTokenExpiresAtUtc > DateTime.UtcNow)
+                || await db.UserSessions.AnyAsync(s => s.UserId == user.Id && s.RevokedAtUtc == null && s.ExpiresAtUtc > DateTime.UtcNow
+                    && s.SecurityStamp == user.SecurityStamp, ct),
+            mobileSessions = await db.UserSessions.AsNoTracking()
+                .Where(s => s.UserId == user.Id && s.RevokedAtUtc == null && s.ExpiresAtUtc > DateTime.UtcNow && s.SecurityStamp == user.SecurityStamp)
+                .CountAsync(ct),
             adminSessions,
             aiUsageByDay = aiByDay,
             usageLimit = limit is null

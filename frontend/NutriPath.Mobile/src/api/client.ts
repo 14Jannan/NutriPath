@@ -1,4 +1,5 @@
 ﻿import axios, { InternalAxiosRequestConfig } from 'axios';
+import { Platform } from 'react-native';
 import * as tokenStorage from './tokenStorage';
 
 export { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from './tokenStorage';
@@ -21,10 +22,13 @@ export interface AuthResponse {
   isAdmin?: boolean;
 }
 
+// A coarse label for the account's "signed-in devices" list (no hardware identifiers).
+const DEVICE_NAME = Platform.OS === 'web' ? 'Web browser' : Platform.OS === 'ios' ? 'iPhone or iPad app' : 'Android app';
+
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15000,
-  headers: { 'Content-Type': 'application/json' },
+  headers: { 'Content-Type': 'application/json', 'X-Device-Name': DEVICE_NAME },
 });
 
 interface SessionRequestConfig extends InternalAxiosRequestConfig {

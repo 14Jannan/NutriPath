@@ -4,7 +4,8 @@ namespace NutriPath.Api.Services;
 
 public interface IJwtTokenService
 {
-    (string token, DateTime expiresAtUtc) CreateAccessToken(User user);
+    /// <param name="sessionId">The device session the token belongs to; revoking it ends the token too.</param>
+    (string token, DateTime expiresAtUtc) CreateAccessToken(User user, Guid? sessionId = null);
     string CreateRefreshToken();
     string HashRefreshToken(string refreshToken);
 }

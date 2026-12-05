@@ -17,11 +17,13 @@ public class JwtTokenService : IJwtTokenService
         _settings = settings.Value;
     }
 
-    public (string token, DateTime expiresAtUtc) CreateAccessToken(User user)
+    public const string SessionClaim = "sid";
+
+    public (string token, DateTime expiresAtUtc) CreateAccessToken(User user, Guid? sessionId = null)
     {
         var expiresAtUtc = DateTime.UtcNow.AddMinutes(_settings.AccessTokenMinutes);
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new Claim(JwtRegisteredClaimNames.Email, user.Email),
@@ -29,6 +31,7 @@ public class JwtTokenService : IJwtTokenService
             // Rejected once the account's stamp changes (suspension, session revocation).
             new Claim(Admin.AdminTokenService.StampClaim, user.SecurityStamp),
         };
+        if (sessionId is { } sid) claims.Add(new Claim(SessionClaim, sid.ToString()));
 
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_settings.Key));
         var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);

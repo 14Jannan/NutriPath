@@ -165,6 +165,10 @@ public sealed class DataRequestService(NutriPathDbContext db, IMessageProtector 
         await db.UserAiLimits.Where(l => l.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.AdminNotificationReads.Where(r => r.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.UserProfiles.Where(p => p.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
+        var sessionIds = db.UserSessions.Where(s => s.UserId == userId).Select(s => s.Id);
+        await db.RefreshTokens.Where(t => sessionIds.Contains(t.SessionId)).ExecuteDeleteAsyncSafe(db, ct);
+        await db.UserSessions.Where(s => s.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
+        await db.OtpChallenges.Where(c => c.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         // Other requests by the same user: keep the record, drop personal data.
         foreach (var other in await db.DataRequests.Where(r => r.UserId == userId).ToListAsync(ct))
         {
