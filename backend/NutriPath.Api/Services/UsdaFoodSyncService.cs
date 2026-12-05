@@ -31,6 +31,8 @@ public class UsdaFoodSyncService : IUsdaFoodSyncService
     private const int NutrientId_Fiber = 1079;
     private const int NutrientId_Sugar = 2000;
     private const int NutrientId_Sodium = 1093;
+    private const int NutrientId_SaturatedFat = 1258; // Fatty acids, total saturated
+    private const int NutrientId_TransFat = 1257;     // Fatty acids, total trans
 
     private readonly HttpClient _httpClient;
     private readonly NutriPathDbContext _db;
@@ -167,11 +169,18 @@ public class UsdaFoodSyncService : IUsdaFoodSyncService
         var existing = await _db.Foods.FirstOrDefaultAsync(
             f => f.DataSourceId == dataSourceId && f.ExternalId == externalId);
 
+        // Energy is required (checked above). Protein, carbs and fat default to 0 only for
+        // compatibility with the required columns; anything else USDA doesn't report stays null
+        // (unknown) rather than becoming a misleading 0.
         decimal NutrientValue(int nutrientId) => nutrientId switch
         {
             NutrientId_Energy => energy.Value,
-            NutrientId_Sugar => FirstOf(NutrientId_Sugar, NutrientId_SugarNlea) ?? 0,
             _ => Find(nutrientId) ?? 0,
+        };
+        decimal? Optional(int nutrientId) => nutrientId switch
+        {
+            NutrientId_Sugar => FirstOf(NutrientId_Sugar, NutrientId_SugarNlea),
+            _ => Find(nutrientId),
         };
 
         if (existing == null)
@@ -185,9 +194,13 @@ public class UsdaFoodSyncService : IUsdaFoodSyncService
                 ProteinGrams = NutrientValue(NutrientId_Protein),
                 CarbsGrams = NutrientValue(NutrientId_Carbs),
                 FatGrams = NutrientValue(NutrientId_Fat),
-                FiberGrams = NutrientValue(NutrientId_Fiber),
-                SugarGrams = NutrientValue(NutrientId_Sugar),
-                SodiumMilligrams = NutrientValue(NutrientId_Sodium),
+                FiberGrams = Optional(NutrientId_Fiber),
+                SugarGrams = Optional(NutrientId_Sugar),
+                SodiumMilligrams = Optional(NutrientId_Sodium),
+                SaturatedFatGrams = Optional(NutrientId_SaturatedFat),
+                TransFatGrams = Optional(NutrientId_TransFat),
+                NutrientStatus = NutrientDataStatus.SourceReported,
+                SourceUrl = $"https://fdc.nal.usda.gov/food-details/{externalId}/nutrients",
             });
             await _db.SaveChangesAsync();
             return true; // inserted
@@ -204,9 +217,13 @@ public class UsdaFoodSyncService : IUsdaFoodSyncService
             existing.ProteinGrams = NutrientValue(NutrientId_Protein);
             existing.CarbsGrams = NutrientValue(NutrientId_Carbs);
             existing.FatGrams = NutrientValue(NutrientId_Fat);
-            existing.FiberGrams = NutrientValue(NutrientId_Fiber);
-            existing.SugarGrams = NutrientValue(NutrientId_Sugar);
-            existing.SodiumMilligrams = NutrientValue(NutrientId_Sodium);
+            existing.FiberGrams = Optional(NutrientId_Fiber);
+            existing.SugarGrams = Optional(NutrientId_Sugar);
+            existing.SodiumMilligrams = Optional(NutrientId_Sodium);
+            existing.SaturatedFatGrams = Optional(NutrientId_SaturatedFat);
+            existing.TransFatGrams = Optional(NutrientId_TransFat);
+            existing.NutrientStatus = NutrientDataStatus.SourceReported;
+            existing.SourceUrl = $"https://fdc.nal.usda.gov/food-details/{externalId}/nutrients";
             existing.LastUpdatedAtUtc = DateTime.UtcNow;
             await _db.SaveChangesAsync();
             return false; // updated

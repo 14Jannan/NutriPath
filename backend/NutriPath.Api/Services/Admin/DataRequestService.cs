@@ -102,7 +102,8 @@ public sealed class DataRequestService(NutriPathDbContext db, IMessageProtector 
                 m.Date, mealType = m.MealType.ToString(),
                 items = m.Items.Select(i => new
                 {
-                    food = i.Food!.Name, i.QuantityGrams, calories = i.CaloriesSnapshot, proteinGrams = i.ProteinGramsSnapshot,
+                    food = i.NameSnapshot ?? (i.Food != null ? i.Food.Name : null), i.QuantityGrams, i.QuantityUnit,
+                    i.Kind, i.RecipeId, i.RecipeVersion, i.UnknownNutrients, i.SourceSnapshot, calories = i.CaloriesSnapshot, proteinGrams = i.ProteinGramsSnapshot,
                     carbsGrams = i.CarbsGramsSnapshot, fatGrams = i.FatGramsSnapshot, fiberGrams = i.FiberGramsSnapshot,
                     sugarGrams = i.SugarGramsSnapshot, sodiumMilligrams = i.SodiumMilligramsSnapshot, i.LoggedAtUtc,
                 }),
@@ -155,8 +156,9 @@ public sealed class DataRequestService(NutriPathDbContext db, IMessageProtector 
         await db.AnswerFeedback.Where(f => f.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.AiMessages.Where(m => conversationIds.Contains(m.ConversationId)).ExecuteDeleteAsyncSafe(db, ct);
         await db.AiConversations.Where(c => c.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
-        await db.MealItems.Where(i => mealIds.Contains(i.MealId) || foodIds.Contains(i.FoodId)).ExecuteDeleteAsyncSafe(db, ct);
+        await db.MealItems.Where(i => mealIds.Contains(i.MealId) || (i.FoodId != null && foodIds.Contains(i.FoodId.Value))).ExecuteDeleteAsyncSafe(db, ct);
         await db.Meals.Where(m => m.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
+        await db.FoodPortions.Where(p => p.CreatedByUserId == userId || (foodIds.Contains(p.FoodId))).ExecuteDeleteAsyncSafe(db, ct);
         await db.Foods.Where(f => f.CreatedByUserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.AiUsageRecords.Where(r => r.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);
         await db.AiRequestMetrics.Where(m => m.UserId == userId).ExecuteDeleteAsyncSafe(db, ct);

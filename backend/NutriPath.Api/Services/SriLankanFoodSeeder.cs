@@ -19,7 +19,7 @@ public static class SriLankanFoodSeeder
     private record SeedFood(
         string ExternalId, string Name, decimal ServingSizeGrams, decimal Calories,
         decimal ProteinGrams, decimal CarbsGrams, decimal FatGrams,
-        decimal FiberGrams = 0, decimal SugarGrams = 0, decimal SodiumMilligrams = 0, string? Allergens = null);
+        decimal? FiberGrams = null, decimal? SugarGrams = null, decimal? SodiumMilligrams = null, string? Allergens = null);
 
     /// <returns>How many foods were added or updated.</returns>
     public static async Task<int> SeedAsync(NutriPathDbContext db, string jsonPath)
@@ -65,6 +65,9 @@ public static class SriLankanFoodSeeder
                 food.SugarGrams = seed.SugarGrams;
                 food.SodiumMilligrams = seed.SodiumMilligrams;
                 food.Allergens = seed.Allergens;
+                // The seed file states that values it leaves out are unknown, so they are stored as
+                // null; only values the source gives are reported.
+                food.NutrientStatus = NutrientDataStatus.SourceReported;
                 food.LastUpdatedAtUtc = DateTime.UtcNow;
                 changed++;
             }
@@ -78,5 +81,5 @@ public static class SriLankanFoodSeeder
         f.Name == s.Name && f.ServingSizeGrams == s.ServingSizeGrams && f.Calories == s.Calories &&
         f.ProteinGrams == s.ProteinGrams && f.CarbsGrams == s.CarbsGrams && f.FatGrams == s.FatGrams &&
         f.FiberGrams == s.FiberGrams && f.SugarGrams == s.SugarGrams && f.SodiumMilligrams == s.SodiumMilligrams &&
-        f.Allergens == s.Allergens;
+        f.Allergens == s.Allergens && f.NutrientStatus == NutrientDataStatus.SourceReported;
 }

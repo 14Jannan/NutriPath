@@ -88,7 +88,7 @@ public class CustomFoodTests
 
         Assert.Equal("Chicken kottu (home)", updated.Name);
         Assert.Equal(240m, updated.Calories);
-        Assert.Equal(0m, updated.SugarGrams); // optional value cleared
+        Assert.Null(updated.SugarGrams); // left off the label: unknown, not 0
         Assert.Equal(205m, logged.Calories);
         Assert.Equal(205m, db.MealItems.Single().CaloriesSnapshot); // history unchanged
     }
@@ -154,6 +154,8 @@ public class FoodLookupTests
         public Task<FoodSearchResultDto> CreateCustomAsync(Guid userId, CreateFoodRequest request) => throw new NotImplementedException();
         public Task<FoodSearchResultDto> UpdateCustomAsync(Guid userId, Guid foodId, CreateFoodRequest request) => throw new NotImplementedException();
         public Task DeleteCustomAsync(Guid userId, Guid foodId) => throw new NotImplementedException();
+        public Task<List<FoodPortionDto>> GetPortionsAsync(Guid userId, Guid foodId) => throw new NotImplementedException();
+        public Task<FoodPortionDto> AddPortionAsync(Guid userId, Guid foodId, CreateFoodPortionRequest request) => throw new NotImplementedException();
     }
 
     private sealed class FakeUsda : IUsdaFoodSyncService

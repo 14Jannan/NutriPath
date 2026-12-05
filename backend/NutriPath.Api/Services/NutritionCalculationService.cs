@@ -21,13 +21,16 @@ public class NutritionCalculationService : INutritionCalculationService
         // optimization — worth adding only if this query gets measurably slow.
         // Sums the snapshots, not the live Food values, so a re-sync that
         // corrects a food never rewrites a past day's totals.
+        // Snapshots are stored unrounded; totals are rounded once here, where they are presented.
+        static decimal R(decimal v) => Math.Round(v, 1);
         return new DailyTotals(
-            items.Sum(i => i.CaloriesSnapshot),
-            items.Sum(i => i.ProteinGramsSnapshot),
-            items.Sum(i => i.CarbsGramsSnapshot),
-            items.Sum(i => i.FatGramsSnapshot),
-            items.Sum(i => i.FiberGramsSnapshot),
-            items.Sum(i => i.SugarGramsSnapshot),
-            items.Sum(i => i.SodiumMilligramsSnapshot));
+            R(items.Sum(i => i.CaloriesSnapshot)),
+            R(items.Sum(i => i.ProteinGramsSnapshot)),
+            R(items.Sum(i => i.CarbsGramsSnapshot)),
+            R(items.Sum(i => i.FatGramsSnapshot)),
+            R(items.Sum(i => i.FiberGramsSnapshot)),
+            R(items.Sum(i => i.SugarGramsSnapshot)),
+            R(items.Sum(i => i.SodiumMilligramsSnapshot)),
+            MealSnapshot.IncompleteNutrients(items));
     }
 }

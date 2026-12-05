@@ -25,4 +25,10 @@ public interface IFoodSearchService
     /// InvalidOperationException if it's used in their meal log.
     /// </summary>
     Task DeleteCustomAsync(Guid userId, Guid foodId);
+
+    /// <summary>Portions of a food usable by this user (shared reference portions and their own).</summary>
+    Task<List<FoodPortionDto>> GetPortionsAsync(Guid userId, Guid foodId);
+
+    /// <summary>Saves a portion the user measured, private to them.</summary>
+    Task<FoodPortionDto> AddPortionAsync(Guid userId, Guid foodId, CreateFoodPortionRequest request);
 }

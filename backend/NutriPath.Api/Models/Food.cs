@@ -16,14 +16,57 @@ public class Food
     // duplicates every time.
     public string ExternalId { get; set; } = string.Empty;
 
+    /// <summary>
+    /// The reference amount the nutrient values below are for, in <see cref="Basis"/> units: grams
+    /// for a mass basis, millilitres for a volume basis (the column name predates volume support).
+    /// </summary>
     public decimal ServingSizeGrams { get; set; } = 100m;
+
+    /// <summary>Whether nutrients are per gram or per millilitre. A per-100 mL label is never treated as per 100 g.</summary>
+    public MeasurementBasis Basis { get; set; } = MeasurementBasis.Mass;
+
+    // Energy and the three macronutrients are required for any food in the catalogue: a food
+    // without them is refused at import rather than guessed.
     public decimal Calories { get; set; }
     public decimal ProteinGrams { get; set; }
     public decimal CarbsGrams { get; set; }
     public decimal FatGrams { get; set; }
-    public decimal FiberGrams { get; set; }
-    public decimal SugarGrams { get; set; }
-    public decimal SodiumMilligrams { get; set; }
+
+    // Null means the source didn't report the value (unknown), which is different from an explicit
+    // 0. Totals that include an unknown value are reported as incomplete, never as if it were 0.
+    public decimal? FiberGrams { get; set; }
+    public decimal? SugarGrams { get; set; }
+    public decimal? SodiumMilligrams { get; set; }
+    public decimal? SaturatedFatGrams { get; set; }
+    public decimal? TransFatGrams { get; set; }
+    public decimal? AddedSugarGrams { get; set; }
+
+    /// <summary>
+    /// Vitamins and minerals per reference amount, as JSON keyed by <see cref="Services.Nutrition.NutrientCatalog"/>
+    /// keys (e.g. {"calcium": 120}). Only reported values are stored; anything absent is unknown.
+    /// </summary>
+    public string? MicronutrientsJson { get; set; }
+
+    /// <summary>Grams per millilitre, when known from a credible source, for converting volume to mass.</summary>
+    public decimal? DensityGramsPerMl { get; set; }
+    [System.ComponentModel.DataAnnotations.MaxLength(120)]
+    public string? DensitySource { get; set; }
+
+    /// <summary>How trustworthy the nutrient values are. Rows imported before tracking began are <see cref="NutrientDataStatus.Legacy"/>.</summary>
+    public NutrientDataStatus NutrientStatus { get; set; } = NutrientDataStatus.Legacy;
+
+    /// <summary>A link to the record at the source (e.g. the Open Food Facts product page), when there is one.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(300)]
+    public string? SourceUrl { get; set; }
+
+    /// <summary>When the source last changed this record, if it says.</summary>
+    public DateTime? SourceUpdatedAtUtc { get; set; }
+
+    /// <summary>The ingredient list as declared (packaged products), used for allergy matching.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(4000)]
+    public string? IngredientsText { get; set; }
+
+    public List<FoodPortion> Portions { get; set; } = new();
 
     // Comma-separated allergen tags (e.g. "peanuts, milk"). USDA search
     // results don't carry reliable structured allergens, so this is only

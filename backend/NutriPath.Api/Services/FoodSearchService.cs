@@ -62,20 +62,14 @@ public class FoodSearchService : IFoodSearchService
         var source = await GetOrCreateUserFoodsSourceAsync();
         var food = new Food
         {
-            Name = name,
             DataSourceId = source.Id,
             ExternalId = Guid.NewGuid().ToString(), // unique per source, as the index requires
             CreatedByUserId = userId,
             ServingSizeGrams = 100,
-            Calories = request.Calories,
-            ProteinGrams = request.ProteinGrams,
-            CarbsGrams = request.CarbsGrams,
-            FatGrams = request.FatGrams,
-            FiberGrams = request.FiberGrams ?? 0,
-            SugarGrams = request.SugarGrams ?? 0,
-            SodiumMilligrams = request.SodiumMilligrams ?? 0,
         };
+        Apply(food, name, request);
         _db.Foods.Add(food);
+        SetServingPortion(food, userId, request);
         await _db.SaveChangesAsync();
 
         return (await GetByIdAsync(userId, food.Id))!;
@@ -96,15 +90,11 @@ public class FoodSearchService : IFoodSearchService
 
         // Meals already logged with this food keep their numbers: each
         // MealItem stores a snapshot, so past days' totals never change.
-        food.Name = name;
-        food.Calories = request.Calories;
-        food.ProteinGrams = request.ProteinGrams;
-        food.CarbsGrams = request.CarbsGrams;
-        food.FatGrams = request.FatGrams;
-        food.FiberGrams = request.FiberGrams ?? 0;
-        food.SugarGrams = request.SugarGrams ?? 0;
-        food.SodiumMilligrams = request.SodiumMilligrams ?? 0;
+        Apply(food, name, request);
         food.LastUpdatedAtUtc = DateTime.UtcNow;
+        var oldServing = await _db.FoodPortions.Where(p => p.FoodId == food.Id && p.CreatedByUserId == userId && p.Unit == "serving").ToListAsync();
+        _db.FoodPortions.RemoveRange(oldServing);
+        SetServingPortion(food, userId, request);
         await _db.SaveChangesAsync();
 
         return (await GetByIdAsync(userId, food.Id))!;
@@ -124,6 +114,75 @@ public class FoodSearchService : IFoodSearchService
         await _db.SaveChangesAsync();
     }
 
+    public static Models.MeasurementBasis ParseBasis(string? basis) => basis?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "g" or "gram" or "grams" or "mass" => Models.MeasurementBasis.Mass,
+        "ml" or "millilitre" or "milliliter" or "volume" => Models.MeasurementBasis.Volume,
+        _ => throw new ArgumentException("Basis must be \"g\" (per 100 g) or \"ml\" (per 100 mL)."),
+    };
+
+    // Values the label doesn't give stay null (unknown); an entered 0 stays 0.
+    private static void Apply(Food food, string name, CreateFoodRequest r)
+    {
+        food.Name = name;
+        food.Basis = ParseBasis(r.Basis);
+        food.Calories = r.Calories;
+        food.ProteinGrams = r.ProteinGrams;
+        food.CarbsGrams = r.CarbsGrams;
+        food.FatGrams = r.FatGrams;
+        food.FiberGrams = r.FiberGrams;
+        food.SugarGrams = r.SugarGrams;
+        food.SodiumMilligrams = r.SodiumMilligrams;
+        food.SaturatedFatGrams = r.SaturatedFatGrams;
+        food.TransFatGrams = r.TransFatGrams;
+        food.AddedSugarGrams = r.AddedSugarGrams;
+        food.Allergens = string.IsNullOrWhiteSpace(r.Allergens) ? null : r.Allergens.Trim();
+        food.NutrientStatus = NutrientDataStatus.UserEntered;
+    }
+
+    private void SetServingPortion(Food food, Guid userId, CreateFoodRequest r)
+    {
+        if (r.ServingAmount is not { } amount) return;
+        _db.FoodPortions.Add(new FoodPortion
+        {
+            FoodId = food.Id, Unit = "serving", Amount = amount, CreatedByUserId = userId, Source = "Product label (entered by you)",
+            Label = string.IsNullOrWhiteSpace(r.ServingLabel) ? "1 serving" : r.ServingLabel.Trim()[..Math.Min(r.ServingLabel.Trim().Length, 120)],
+        });
+    }
+
+    /// <summary>Portions of a food this user may use: shared reference portions and their own.</summary>
+    public async Task<List<FoodPortionDto>> GetPortionsAsync(Guid userId, Guid foodId)
+    {
+        var food = await _db.Foods.Where(Food.VisibleTo(userId)).Where(f => f.Id == foodId)
+            .Select(f => new { f.Basis }).FirstOrDefaultAsync() ?? throw new KeyNotFoundException("Food not found.");
+        var unit = food.Basis == Models.MeasurementBasis.Volume ? "ml" : "g";
+        return await _db.FoodPortions.Where(p => p.FoodId == foodId && (p.CreatedByUserId == null || p.CreatedByUserId == userId))
+            .OrderBy(p => p.Unit).ThenBy(p => p.Amount)
+            .Select(p => new FoodPortionDto(p.Id, p.Unit, p.Label, p.Amount, unit, p.Source, p.CreatedByUserId != null))
+            .ToListAsync();
+    }
+
+    /// <summary>Saves a portion the user weighed (e.g. "1 medium onion = 110 g"), private to them.</summary>
+    public async Task<FoodPortionDto> AddPortionAsync(Guid userId, Guid foodId, CreateFoodPortionRequest request)
+    {
+        var food = await _db.Foods.Where(Food.VisibleTo(userId)).FirstOrDefaultAsync(f => f.Id == foodId)
+            ?? throw new KeyNotFoundException("Food not found.");
+        if (!Nutrition.MeasurementConversion.TryParseUnit(request.Unit, out var unit) || Nutrition.MeasurementConversion.IsMass(unit))
+            throw new ArgumentException("A portion is for a piece, slice, serving, cup, tbsp, tsp, ml or l.");
+        if (request.Amount is <= 0 or > 5000) throw new ArgumentException("A portion must weigh more than 0 and at most 5,000 g or mL.");
+        var label = (request.Label ?? "").Trim();
+        if (label.Length is < 1 or > 120) throw new ArgumentException("Describe the portion in up to 120 characters, e.g. \"1 medium onion\".");
+        var portion = new FoodPortion
+        {
+            FoodId = food.Id, Unit = Nutrition.MeasurementConversion.Code(unit), Label = label, Amount = request.Amount,
+            Source = "Weighed by you", CreatedByUserId = userId,
+        };
+        _db.FoodPortions.Add(portion);
+        await _db.SaveChangesAsync();
+        return new FoodPortionDto(portion.Id, portion.Unit, portion.Label, portion.Amount,
+            food.Basis == Models.MeasurementBasis.Volume ? "ml" : "g", portion.Source, true);
+    }
+
     /// <summary>
     /// Plausibility checks, so user-added values are at least physically
     /// possible. They're still unverified, which is why custom foods stay
@@ -133,8 +192,17 @@ public class FoodSearchService : IFoodSearchService
     {
         if (name.Length is < 2 or > 80) throw new ArgumentException("Name must be 2 to 80 characters.");
 
-        var values = new[] { r.Calories, r.ProteinGrams, r.CarbsGrams, r.FatGrams, r.FiberGrams ?? 0, r.SugarGrams ?? 0, r.SodiumMilligrams ?? 0 };
+        var values = new[] { r.Calories, r.ProteinGrams, r.CarbsGrams, r.FatGrams, r.FiberGrams ?? 0, r.SugarGrams ?? 0, r.SodiumMilligrams ?? 0,
+            r.SaturatedFatGrams ?? 0, r.TransFatGrams ?? 0, r.AddedSugarGrams ?? 0 };
         if (values.Any(v => v < 0)) throw new ArgumentException("Values can't be negative.");
+        ParseBasis(r.Basis);
+        if ((r.SaturatedFatGrams ?? 0) + (r.TransFatGrams ?? 0) > r.FatGrams + 0.05m)
+            throw new ArgumentException("Saturated and trans fat can't be more than total fat.");
+        if (r.AddedSugarGrams is { } added && r.SugarGrams is { } total && added > total + 0.05m)
+            throw new ArgumentException("Added sugars can't be more than total sugars.");
+        if ((r.AddedSugarGrams ?? 0) > r.CarbsGrams) throw new ArgumentException("Added sugars can't be more than total carbs.");
+        if (r.ServingAmount is <= 0 or > 5000) throw new ArgumentException("A serving must be more than 0 and at most 5,000 g or mL.");
+        if (r.Allergens is { Length: > 300 }) throw new ArgumentException("The allergen list is too long.");
 
         // Per 100 g: nothing exceeds pure fat's 900 kcal, and the macros
         // can't weigh more than the 100 g they're part of.
@@ -176,9 +244,12 @@ public class FoodSearchService : IFoodSearchService
     // needed columns are selected and DataSource.Name becomes a JOIN,
     // with no Include required. Only the owner ever sees a custom food,
     // so it's always labelled "Added by you".
-    private static readonly Expression<Func<Food, FoodSearchResultDto>> ToDto = f => new FoodSearchResultDto(
+    public static readonly Expression<Func<Food, FoodSearchResultDto>> ToDto = f => new FoodSearchResultDto(
         f.Id, f.Name, f.ServingSizeGrams, f.Calories, f.ProteinGrams,
         f.CarbsGrams, f.FatGrams, f.FiberGrams, f.SugarGrams, f.SodiumMilligrams,
         f.CreatedByUserId != null ? "Added by you" : f.DataSource != null ? f.DataSource.Name : "Unknown",
-        f.CreatedByUserId != null);
+        f.CreatedByUserId != null,
+        f.Basis == Models.MeasurementBasis.Volume ? "ml" : "g",
+        f.NutrientStatus.ToString(),
+        f.SaturatedFatGrams, f.TransFatGrams, f.AddedSugarGrams, f.SourceUrl, f.Allergens);
 }

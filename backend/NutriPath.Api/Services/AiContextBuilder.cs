@@ -53,8 +53,9 @@ public class AiContextBuilder : IAiContextBuilder
             {
                 i.Meal!.Date,
                 i.Meal.MealType,
-                Food = i.Food!.Name,
+                Food = i.NameSnapshot ?? (i.Food != null ? i.Food.Name : "Unknown"),
                 i.QuantityGrams,
+                i.QuantityUnit,
                 i.CaloriesSnapshot,
                 i.ProteinGramsSnapshot,
                 i.FiberGramsSnapshot,
@@ -101,7 +102,8 @@ public class AiContextBuilder : IAiContextBuilder
                     foods = g.Select(i => new
                     {
                         name = i.Food,
-                        grams = Math.Round(i.QuantityGrams),
+                        amount = Math.Round(i.QuantityGrams),
+                        unit = i.QuantityUnit,
                         calories = Math.Round(i.CaloriesSnapshot),
                         proteinGrams = Math.Round(i.ProteinGramsSnapshot, 1),
                     }),
@@ -151,6 +153,9 @@ public class AiContextBuilder : IAiContextBuilder
                 // Pre-computed so the model quotes them instead of doing arithmetic.
                 proteinRemainingGrams = Math.Max(0, (profile?.TargetProteinGrams ?? 0) - dailyTotals.Protein),
                 fiberRemainingGrams = Math.Max(0, (profile?.TargetFiberGrams ?? 0) - dailyTotals.Fiber),
+                // Some logged foods don't report these nutrients, so today's figure for them is only
+                // the known part. Say so instead of presenting it as a complete total.
+                incompleteNutrients = dailyTotals.IncompleteNutrients ?? [],
             },
             weeklyScore = new
             {

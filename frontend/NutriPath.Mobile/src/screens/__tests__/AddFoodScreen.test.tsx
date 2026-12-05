@@ -84,7 +84,7 @@ describe('AddFoodScreen in edit mode', () => {
     mockParams = { mealType: 'Dinner', date: '2026-09-25', foodId: 'f1' };
     api.getFoodById.mockResolvedValue({
       id: 'f1', name: 'Chicken kottu', servingSizeGrams: 100, calories: 205, proteinGrams: 7, carbsGrams: 25,
-      fatGrams: 8, fiberGrams: 2, sugarGrams: 0, sodiumMilligrams: 450, sourceName: 'Added by you', isCustom: true,
+      fatGrams: 8, fiberGrams: 2, sugarGrams: null, sodiumMilligrams: 450, sourceName: 'Added by you', isCustom: true,
     });
     api.updateFood.mockResolvedValue({ id: 'f1', name: 'Chicken kottu (home)' } as never);
     await render(wrap(<AddFoodScreen />));

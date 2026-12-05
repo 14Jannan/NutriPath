@@ -101,6 +101,40 @@ public class FoodsController : ControllerBase
         return food == null ? NotFound() : Ok(food);
     }
 
+    /// <summary>Portions of a food (e.g. "1 medium onion = 110 g") usable for converting pieces, slices and spoons.</summary>
+    [HttpGet("{id:guid}/portions")]
+    [ProducesResponseType<List<FoodPortionDto>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPortions(Guid id)
+    {
+        try
+        {
+            return Ok(await _foodSearch.GetPortionsAsync(CurrentUserId, id));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    /// <summary>Saves a portion the user weighed or measured (private to them), so it can be reused.</summary>
+    [HttpPost("{id:guid}/portions")]
+    [ProducesResponseType<FoodPortionDto>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> AddPortion(Guid id, [FromBody] CreateFoodPortionRequest request)
+    {
+        try
+        {
+            return Ok(await _foodSearch.AddPortionAsync(CurrentUserId, id, request));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     /// <summary>Adds a private food with nutrients per 100 g, for foods the catalog doesn't have.</summary>
     /// <remarks>
     /// Only the user who adds it can see, log or be suggested it: its values aren't verified.

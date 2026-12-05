@@ -11,8 +11,8 @@ import { useAuth } from '@/providers/auth';
 import { number, relative } from '@/lib/utils';
 
 const allergenTone = { Unknown: 'warning', NoneDeclared: 'neutral', Declared: 'danger' } as const;
-type FoodForm = Omit<FoodRow, 'id' | 'source' | 'allergenStatus' | 'isArchived' | 'lastUpdatedAtUtc'>;
-const emptyFood: FoodForm = { name: '', nameTamil: null, nameSinhala: null, category: null, servingSizeGrams: 100, calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0, fiberGrams: 0, sugarGrams: 0, sodiumMilligrams: 0, allergens: null, isVerified: false };
+type FoodForm = Omit<FoodRow, 'id' | 'source' | 'allergenStatus' | 'isArchived' | 'lastUpdatedAtUtc' | 'nutrientStatus'>;
+const emptyFood: FoodForm = { name: '', nameTamil: null, nameSinhala: null, category: null, servingSizeGrams: 100, calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0, fiberGrams: null, sugarGrams: null, sodiumMilligrams: null, basis: 'g', saturatedFatGrams: null, transFatGrams: null, addedSugarGrams: null, densityGramsPerMl: null, densitySource: null, allergens: null, isVerified: false };
 
 export default function FoodsPage() {
   const { can } = useAuth();
@@ -101,6 +101,13 @@ function FoodDialog({ food, onClose }: { food: FoodRow | null; onClose: () => vo
       <Input id={`food-${key}`} type="number" min={0} max={max} step="0.1" value={String(form[key] ?? 0)} onChange={(e) => set({ [key]: Number(e.target.value) } as Partial<FoodForm>)} />
     </Field>
   );
+  // Optional nutrients: an empty box means "not reported" (null), never 0.
+  const optionalField = (key: keyof FoodForm, label: string, max: number) => (
+    <Field label={label} htmlFor={`food-${key}`}>
+      <Input id={`food-${key}`} type="number" min={0} max={max} step="0.01" placeholder="Unknown" value={form[key] === null || form[key] === undefined ? '' : String(form[key])}
+        onChange={(e) => set({ [key]: e.target.value === '' ? null : Number(e.target.value) } as Partial<FoodForm>)} />
+    </Field>
+  );
   return (
     <Modal
       open
@@ -115,14 +122,25 @@ function FoodDialog({ food, onClose }: { food: FoodRow | null; onClose: () => vo
         <Field label="Tamil name" htmlFor="food-ta"><Input id="food-ta" lang="ta" value={form.nameTamil ?? ''} onChange={(e) => set({ nameTamil: e.target.value || null })} /></Field>
         <Field label="Sinhala name" htmlFor="food-si"><Input id="food-si" lang="si" value={form.nameSinhala ?? ''} onChange={(e) => set({ nameSinhala: e.target.value || null })} /></Field>
         <Field label="Category" htmlFor="food-cat"><Input id="food-cat" value={form.category ?? ''} onChange={(e) => set({ category: e.target.value || null })} /></Field>
-        {numberField('servingSizeGrams', 'Serving (g)', 2000)}
+        <Field label="Measured per" htmlFor="food-basis">
+          <Select id="food-basis" value={form.basis} onChange={(e) => set({ basis: e.target.value as 'g' | 'ml' })}>
+            <option value="g">grams (weight)</option>
+            <option value="ml">millilitres (volume)</option>
+          </Select>
+        </Field>
+        {numberField('servingSizeGrams', form.basis === 'ml' ? 'Reference amount (mL)' : 'Reference amount (g)', 2000)}
         {numberField('calories', 'Calories (kcal)', 5000)}
         {numberField('proteinGrams', 'Protein (g)', 500)}
         {numberField('carbsGrams', 'Carbohydrate (g)', 1000)}
         {numberField('fatGrams', 'Fat (g)', 500)}
-        {numberField('fiberGrams', 'Fibre (g)', 200)}
-        {numberField('sugarGrams', 'Sugar (g)', 500)}
-        {numberField('sodiumMilligrams', 'Sodium (mg)', 20000)}
+        {optionalField('fiberGrams', 'Fibre (g)', 200)}
+        {optionalField('sugarGrams', 'Total sugars (g)', 500)}
+        {optionalField('addedSugarGrams', 'Added sugars (g)', 500)}
+        {optionalField('sodiumMilligrams', 'Sodium (mg)', 20000)}
+        {optionalField('saturatedFatGrams', 'Saturated fat (g)', 500)}
+        {optionalField('transFatGrams', 'Trans fat (g)', 500)}
+        {optionalField('densityGramsPerMl', 'Density (g/mL)', 3)}
+        <div className="sm:col-span-2"><Field label="Density source (required with a density)" htmlFor="food-density-src"><Input id="food-density-src" maxLength={120} value={form.densitySource ?? ''} onChange={(e) => set({ densitySource: e.target.value || null })} /></Field></div>
         <div className="space-y-3 sm:col-span-3">
           <Switch label="Allergen information is known" checked={allergenKnown} onChange={setAllergenKnown} />
           {allergenKnown && <Field label="Allergens (comma-separated; leave empty if none)" htmlFor="food-allergens"><Input id="food-allergens" value={form.allergens ?? ''} onChange={(e) => set({ allergens: e.target.value })} placeholder="Peanuts, Milk" /></Field>}

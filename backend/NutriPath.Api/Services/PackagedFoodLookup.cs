@@ -9,7 +9,11 @@ public sealed record PackagedProduct(
     string Barcode, string? Name, string? Brand, string? ImageUrl, string? ServingSize,
     string? Ingredients, string? Allergens, string? MayContain, DateTimeOffset? UpdatedAt,
     IReadOnlyDictionary<string, decimal?> NutrientsPer100,
-    string MeasurementBasis, string SourceName, string SourceUrl);
+    string MeasurementBasis, string SourceName, string SourceUrl,
+    // Package size as printed (e.g. "1 L", "200 g") and its unit when Open Food Facts parsed it.
+    string? QuantityText = null, string? QuantityUnit = null,
+    // The declared serving as a number and unit (e.g. 250 "ml"), when Open Food Facts has it.
+    decimal? ServingQuantity = null, string? ServingQuantityUnit = null);
 
 public interface IPackagedFoodProvider
 {
@@ -29,7 +33,7 @@ public sealed class OpenFoodFactsProvider(HttpClient client) : IPackagedFoodProv
 
     public async Task<PackagedProduct?> FindAsync(string barcode, CancellationToken cancellationToken)
     {
-        const string fields = "product_name,brands,image_front_url,serving_size,ingredients_text,allergens,traces,last_modified_t,nutriments,nutrition_data_per";
+        const string fields = "product_name,brands,image_front_url,serving_size,serving_quantity,serving_quantity_unit,quantity,product_quantity_unit,ingredients_text,allergens,traces,last_modified_t,nutriments,nutrition_data_per";
         using var response = await client.GetAsync($"api/v2/product/{barcode}.json?fields={fields}", cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
@@ -57,7 +61,9 @@ public sealed class OpenFoodFactsProvider(HttpClient client) : IPackagedFoodProv
             Text(product, "traces"),
             modified is >= 0 and <= 253402300799 ? DateTimeOffset.FromUnixTimeSeconds((long)modified.Value) : null,
             nutrients, "Open Food Facts normalized 100 g or 100 mL basis", "Open Food Facts",
-            $"https://world.openfoodfacts.org/product/{barcode}");
+            $"https://world.openfoodfacts.org/product/{barcode}",
+            Text(product, "quantity"), Text(product, "product_quantity_unit"),
+            Number(product, "serving_quantity"), Text(product, "serving_quantity_unit"));
     }
 
     private static decimal? Number(JsonElement item, string key)
@@ -104,12 +110,33 @@ public sealed class PackagedFoodLookup(IPackagedFoodProvider provider, IMemoryCa
         if (cache.TryGetValue<PackagedProduct>(key, out var cached))
             return (cached, false);
 
-        using var lease = limiter.AttemptAcquire();
-        if (!lease.IsAcquired)
-            return (null, true);
+        // Concurrent scans of the same barcode share one upstream request instead of each
+        // spending a rate-limit permit.
+        var gate = Gates.GetOrAdd(barcode, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (cache.TryGetValue<PackagedProduct>(key, out cached))
+                return (cached, false);
 
-        var product = await provider.FindAsync(barcode, cancellationToken);
-        cache.Set(key, product, product is null ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(12));
-        return (product, false);
+            using var lease = limiter.AttemptAcquire();
+            if (!lease.IsAcquired)
+                return (null, true);
+
+            var product = await provider.FindAsync(barcode, cancellationToken);
+            cache.Set(key, product, product is null ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(12));
+            return (product, false);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
+
+    // One gate per barcode ever scanned on this instance; tiny, and bounded by real barcodes.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Gates = new();
+
+    /// <summary>Serialises catalogue writes for one barcode on this instance (see <see cref="PackagedFoodImporter"/>).</summary>
+    internal static SemaphoreSlim WriteGate(string barcode) => WriteGates.GetOrAdd(barcode, _ => new SemaphoreSlim(1, 1));
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> WriteGates = new();
 }

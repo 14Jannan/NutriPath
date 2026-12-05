@@ -29,6 +29,7 @@ public class MealsController : ControllerBase
     /// </remarks>
     /// <response code="200">The logged item with its scaled nutrients.</response>
     /// <response code="400">Unknown food, invalid meal type, non-positive quantity or out-of-range date.</response>
+    /// <response code="422">The unit can't be converted for this food without the user's measurement (needsMeasurement).</response>
     [HttpPost("items")]
     [ProducesResponseType<MealItemResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -41,6 +42,11 @@ public class MealsController : ControllerBase
         {
             var result = await _mealService.LogItemAsync(CurrentUserId, request with { Date = date });
             return Ok(result);
+        }
+        catch (MeasurementInputRequiredException ex)
+        {
+            // Not guessed: the app asks the user for the weight or volume and logs again with it.
+            return UnprocessableEntity(new { message = ex.Message, needsMeasurement = true, basisUnit = ex.BasisUnit });
         }
         catch (InvalidOperationException ex)
         {

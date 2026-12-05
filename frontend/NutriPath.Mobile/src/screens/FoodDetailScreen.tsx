@@ -65,7 +65,8 @@ export function FoodDetailScreen() {
     protein: Math.round(food.proteinGrams * scale * 10) / 10,
     carbs: Math.round(food.carbsGrams * scale * 10) / 10,
     fat: Math.round(food.fatGrams * scale * 10) / 10,
-    fiber: Math.round(food.fiberGrams * scale * 10) / 10,
+    // null stays null: an unreported value is shown as unknown, never as 0.
+    fiber: food.fiberGrams === null ? null : Math.round(food.fiberGrams * scale * 10) / 10,
   };
 
   function handleDelete() {
@@ -139,7 +140,7 @@ export function FoodDetailScreen() {
             { label: 'Protein', value: `${scaled.protein}g` },
             { label: 'Carbs', value: `${scaled.carbs}g` },
             { label: 'Fat', value: `${scaled.fat}g` },
-            { label: 'Fibre', value: `${scaled.fiber}g` },
+            { label: 'Fibre', value: scaled.fiber === null ? 'Not listed' : `${scaled.fiber}g` },
           ].map((m) => (
             <View key={m.label} style={styles.macroCell}>
               <Text style={styles.macroValue}>{m.value}</Text>

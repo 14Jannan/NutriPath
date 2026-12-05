@@ -1004,8 +1004,16 @@ namespace NutriPath.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("AddedSugarGrams")
+                        .HasColumnType("numeric");
+
                     b.Property<string>("Allergens")
                         .HasColumnType("text");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
 
                     b.Property<decimal>("Calories")
                         .HasColumnType("numeric");
@@ -1023,6 +1031,13 @@ namespace NutriPath.Api.Migrations
                     b.Property<Guid>("DataSourceId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("DensityGramsPerMl")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("DensitySource")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<string>("ExternalId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1030,11 +1045,15 @@ namespace NutriPath.Api.Migrations
                     b.Property<decimal>("FatGrams")
                         .HasColumnType("numeric");
 
-                    b.Property<decimal>("FiberGrams")
+                    b.Property<decimal?>("FiberGrams")
                         .HasColumnType("numeric");
 
                     b.Property<DateTime>("ImportedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IngredientsText")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
 
                     b.Property<bool>("IsArchived")
                         .HasColumnType("boolean");
@@ -1044,6 +1063,9 @@ namespace NutriPath.Api.Migrations
 
                     b.Property<DateTime>("LastUpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MicronutrientsJson")
+                        .HasColumnType("text");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1057,16 +1079,34 @@ namespace NutriPath.Api.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("NutrientStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<decimal>("ProteinGrams")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal?>("SaturatedFatGrams")
                         .HasColumnType("numeric");
 
                     b.Property<decimal>("ServingSizeGrams")
                         .HasColumnType("numeric");
 
-                    b.Property<decimal>("SodiumMilligrams")
+                    b.Property<decimal?>("SodiumMilligrams")
                         .HasColumnType("numeric");
 
-                    b.Property<decimal>("SugarGrams")
+                    b.Property<DateTime?>("SourceUpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<decimal?>("SugarGrams")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal?>("TransFatGrams")
                         .HasColumnType("numeric");
 
                     b.HasKey("Id");
@@ -1077,6 +1117,48 @@ namespace NutriPath.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("Foods");
+                });
+
+            modelBuilder.Entity("NutriPath.Api.Models.FoodPortion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FoodId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("FoodId", "Unit");
+
+                    b.ToTable("FoodPortions");
                 });
 
             modelBuilder.Entity("NutriPath.Api.Models.KnowledgeChunk", b =>
@@ -1216,11 +1298,18 @@ namespace NutriPath.Api.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("AddedSugarGramsSnapshot")
+                        .HasColumnType("numeric");
+
                     b.Property<decimal>("CaloriesSnapshot")
                         .HasColumnType("numeric");
 
                     b.Property<decimal>("CarbsGramsSnapshot")
                         .HasColumnType("numeric");
+
+                    b.Property<string>("ConversionNote")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<decimal>("FatGramsSnapshot")
                         .HasColumnType("numeric");
@@ -1228,8 +1317,13 @@ namespace NutriPath.Api.Migrations
                     b.Property<decimal>("FiberGramsSnapshot")
                         .HasColumnType("numeric");
 
-                    b.Property<Guid>("FoodId")
+                    b.Property<Guid?>("FoodId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
 
                     b.Property<DateTime>("LoggedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1237,17 +1331,57 @@ namespace NutriPath.Api.Migrations
                     b.Property<Guid>("MealId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("NameSnapshot")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NutrientStatusSnapshot")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal?>("OriginalQuantity")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("OriginalUnit")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<decimal>("ProteinGramsSnapshot")
                         .HasColumnType("numeric");
 
                     b.Property<decimal>("QuantityGrams")
                         .HasColumnType("numeric");
 
+                    b.Property<string>("QuantityUnit")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<Guid?>("RecipeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("RecipeVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("SaturatedFatGramsSnapshot")
+                        .HasColumnType("numeric");
+
                     b.Property<decimal>("SodiumMilligramsSnapshot")
                         .HasColumnType("numeric");
 
+                    b.Property<string>("SourceSnapshot")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<decimal>("SugarGramsSnapshot")
                         .HasColumnType("numeric");
+
+                    b.Property<decimal?>("TransFatGramsSnapshot")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("UnknownNutrients")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
 
                     b.HasKey("Id");
 
@@ -1564,6 +1698,20 @@ namespace NutriPath.Api.Migrations
                     b.Navigation("DataSource");
                 });
 
+            modelBuilder.Entity("NutriPath.Api.Models.FoodPortion", b =>
+                {
+                    b.HasOne("NutriPath.Api.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("NutriPath.Api.Models.Food", null)
+                        .WithMany("Portions")
+                        .HasForeignKey("FoodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("NutriPath.Api.Models.KnowledgeChunk", b =>
                 {
                     b.HasOne("NutriPath.Api.Models.KnowledgeDocument", "Document")
@@ -1589,8 +1737,7 @@ namespace NutriPath.Api.Migrations
                     b.HasOne("NutriPath.Api.Models.Food", "Food")
                         .WithMany()
                         .HasForeignKey("FoodId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("NutriPath.Api.Models.Meal", "Meal")
                         .WithMany("Items")
@@ -1628,6 +1775,11 @@ namespace NutriPath.Api.Migrations
             modelBuilder.Entity("NutriPath.Api.Models.AiConversation", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("NutriPath.Api.Models.Food", b =>
+                {
+                    b.Navigation("Portions");
                 });
 
             modelBuilder.Entity("NutriPath.Api.Models.KnowledgeDocument", b =>

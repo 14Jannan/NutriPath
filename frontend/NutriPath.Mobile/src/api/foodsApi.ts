@@ -8,12 +8,22 @@ export interface FoodSearchResult {
   proteinGrams: number;
   carbsGrams: number;
   fatGrams: number;
-  fiberGrams: number;
-  sugarGrams: number;
-  sodiumMilligrams: number;
+  // null = the source didn't report it (unknown), which is not the same as 0.
+  fiberGrams: number | null;
+  sugarGrams: number | null;
+  sodiumMilligrams: number | null;
   sourceName: string;
   // True for a food this user added themselves (private to them).
   isCustom: boolean;
+  // 'g' when nutrients are per servingSizeGrams grams, 'ml' when per millilitres.
+  basis?: 'g' | 'ml';
+  // Legacy | SourceReported | UserEntered | Estimated | Verified
+  nutrientStatus?: string;
+  saturatedFatGrams?: number | null;
+  transFatGrams?: number | null;
+  addedSugarGrams?: number | null;
+  sourceUrl?: string | null;
+  allergens?: string | null;
 }
 
 // Nutrients per 100 g, as on most package labels. Mirrors CreateFoodRequest.
@@ -26,6 +36,14 @@ export interface NewFood {
   fiberGrams?: number;
   sugarGrams?: number;
   sodiumMilligrams?: number;
+  // 'ml' for a per-100 mL label; defaults to 'g'.
+  basis?: 'g' | 'ml';
+  saturatedFatGrams?: number;
+  transFatGrams?: number;
+  addedSugarGrams?: number;
+  servingAmount?: number;
+  servingLabel?: string;
+  allergens?: string;
 }
 
 export async function searchFoods(query: string): Promise<FoodSearchResult[]> {
@@ -57,8 +75,9 @@ export async function deleteFood(id: string): Promise<void> {
 
 export interface AllergyMatch {
   allergy: string;
-  // "contains" (declared), "may contain" (traces) or "ingredient" (in the ingredient list).
-  level: 'contains' | 'may contain' | 'ingredient';
+  // "contains" (declared), "may contain" (traces), "ingredient" (in the ingredient list) or
+  // "unknown" (the product lists no allergen or ingredient information to check).
+  level: 'contains' | 'may contain' | 'ingredient' | 'unknown';
 }
 
 /** A scanned product saved to the catalogue (per 100 g or 100 mL), with this user's allergy check. */
@@ -77,6 +96,33 @@ export interface PackagedImport {
   sourceUrl: string;
   sourceUpdatedAt: string | null;
   measurementBasis: string;
+  basis?: 'g' | 'ml';
+  // False when the source didn't say weight or volume: ask the user to check the label.
+  basisConfirmed?: boolean;
+  missingNutrients?: string[];
+  derivedValues?: string[];
+  serving?: FoodPortion | null;
+  warnings?: string[];
+}
+
+export interface FoodPortion {
+  id: string;
+  unit: string;
+  label: string;
+  amount: number;
+  basisUnit: 'g' | 'ml';
+  source: string;
+  isMine: boolean;
+}
+
+export async function getFoodPortions(foodId: string): Promise<FoodPortion[]> {
+  const response = await apiClient.get<FoodPortion[]>(`/api/foods/${foodId}/portions`);
+  return response.data;
+}
+
+export async function addFoodPortion(foodId: string, portion: { unit: string; label: string; amount: number }): Promise<FoodPortion> {
+  const response = await apiClient.post<FoodPortion>(`/api/foods/${foodId}/portions`, portion);
+  return response.data;
 }
 
 export async function importBarcode(barcode: string): Promise<PackagedImport> {

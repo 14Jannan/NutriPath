@@ -12,6 +12,18 @@ export interface MealItemResponse {
   fiberGrams: number;
   sugarGrams: number;
   sodiumMilligrams: number;
+  // 'g' or 'ml': the unit quantityGrams is in.
+  quantityUnit?: string;
+  // Nutrients this item's source didn't report; the figures above exclude them.
+  unknownNutrients?: string[];
+  kind?: 'Food' | 'Recipe';
+  source?: string | null;
+  nutrientStatus?: string | null;
+  originalQuantity?: number | null;
+  originalUnit?: string | null;
+  recipeId?: string | null;
+  recipeVersion?: number | null;
+  conversionNote?: string | null;
 }
 
 export interface MealGroup {
@@ -28,6 +40,10 @@ export interface DailyMeals {
   totalCarbsGrams: number;
   totalFatGrams: number;
   totalFiberGrams: number;
+  // Nutrients some item didn't report, so the day's figure is a known minimum.
+  incompleteNutrients?: string[];
+  totalSugarGrams?: number;
+  totalSodiumMilligrams?: number;
 }
 
 // Dates are the user's local yyyy-MM-dd (see utils/date.ts).

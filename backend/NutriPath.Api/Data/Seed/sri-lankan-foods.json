@@ -1,5 +1,5 @@
 {
-  "_note": "Sri Lankan dishes with verified numbers only. Values are for servingSizeGrams as given by the source (not converted). Fibre, sugar and sodium are stored as 0 (unknown) where the source does not give them. Add a dish here only once real values are found; never estimate.",
+  "_note": "Sri Lankan dishes with verified numbers only. Values are for servingSizeGrams as given by the source (not converted). Fibre, sugar and sodium are left out where the source does not give them, and are stored as unknown (null), never as 0. Add a dish here only once real values are found; never estimate.",
   "sources": [
     {
       "name": "Sri Lanka Food Composition Database",

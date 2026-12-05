@@ -155,9 +155,17 @@ export interface FoodRow {
   proteinGrams: number;
   carbsGrams: number;
   fatGrams: number;
-  fiberGrams: number;
-  sugarGrams: number;
-  sodiumMilligrams: number;
+  // null = not reported by the source (unknown), which is different from 0.
+  fiberGrams: number | null;
+  sugarGrams: number | null;
+  sodiumMilligrams: number | null;
+  basis: 'g' | 'ml';
+  nutrientStatus: 'Legacy' | 'SourceReported' | 'UserEntered' | 'Estimated' | 'Verified';
+  saturatedFatGrams: number | null;
+  transFatGrams: number | null;
+  addedSugarGrams: number | null;
+  densityGramsPerMl: number | null;
+  densitySource: string | null;
   allergens: string | null;
   allergenStatus: 'Unknown' | 'NoneDeclared' | 'Declared';
   isVerified: boolean;

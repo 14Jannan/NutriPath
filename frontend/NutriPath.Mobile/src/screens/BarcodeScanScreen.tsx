@@ -7,6 +7,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { isAxiosError } from 'axios';
 import { importBarcode, type PackagedImport } from '@/api/foodsApi';
+import { formatNutrient } from '@/utils/nutrients';
 import { describeApiError } from '@/api/client';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
@@ -18,7 +19,7 @@ type Nav = NativeStackNavigationProp<LogStackParamList, 'BarcodeScan'>;
 // GTIN-8, UPC-A (12), EAN-13 and GTIN-14: digits only. The server checks the check digit.
 export const looksLikeBarcode = (value: string) => /^(\d{8}|\d{12,14})$/.test(value.trim());
 
-const levelText = { contains: 'Contains', 'may contain': 'May contain', ingredient: 'Listed in ingredients' } as const;
+const levelText = { contains: 'Contains', 'may contain': 'May contain', ingredient: 'Listed in ingredients', unknown: 'Not checkable' } as const;
 
 export function BarcodeScanScreen() {
   const navigation = useNavigation<Nav>();
@@ -153,7 +154,8 @@ export function BarcodeScanScreen() {
 
 function ProductResult({ product, onLog, onRescan }: { product: PackagedImport; onLog: () => void; onRescan: () => void }) {
   const f = product.food;
-  const warned = product.allergyMatches.length > 0;
+  // "unknown" entries mean there was nothing to check against, shown as the caution below, not a match.
+  const warned = product.allergyMatches.some((m) => m.level !== 'unknown');
   return (
     <>
       <Card style={styles.card}>
@@ -174,7 +176,7 @@ function ProductResult({ product, onLog, onRescan }: { product: PackagedImport; 
             <MaterialCommunityIcons name="alert-octagon" size={20} color={colors.error} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.noticeTitle, { color: colors.error }]}>Allergy warning</Text>
-              {product.allergyMatches.map((m) => (
+              {product.allergyMatches.filter((m) => m.level !== 'unknown').map((m) => (
                 <Text key={m.allergy} style={styles.noticeText}>{levelText[m.level]}: {m.allergy}</Text>
               ))}
             </View>
@@ -199,8 +201,8 @@ function ProductResult({ product, onLog, onRescan }: { product: PackagedImport; 
 
         <View style={styles.nutrients}>
           {([
-            ['Calories', `${f.calories} kcal`], ['Protein', `${f.proteinGrams} g`], ['Carbs', `${f.carbsGrams} g`],
-            ['Fat', `${f.fatGrams} g`], ['Fibre', `${f.fiberGrams} g`], ['Sugar', `${f.sugarGrams} g`], ['Sodium', `${f.sodiumMilligrams} mg`],
+            ['Calories', formatNutrient(f.calories, 'kcal', 0)], ['Protein', formatNutrient(f.proteinGrams, 'g')], ['Carbs', formatNutrient(f.carbsGrams, 'g')],
+            ['Fat', formatNutrient(f.fatGrams, 'g')], ['Fibre', formatNutrient(f.fiberGrams, 'g')], ['Sugar', formatNutrient(f.sugarGrams, 'g')], ['Sodium', formatNutrient(f.sodiumMilligrams, 'mg', 0)],
           ] as const).map(([label, value]) => (
             <View key={label} style={styles.nutrient}>
               <Text style={styles.muted}>{label}</Text>
@@ -208,7 +210,19 @@ function ProductResult({ product, onLog, onRescan }: { product: PackagedImport; 
             </View>
           ))}
         </View>
-        <Text style={styles.muted}>Per 100 g (or 100 mL for drinks).</Text>
+        <Text style={styles.muted}>
+          {product.basis === 'ml' ? 'Per 100 mL.' : 'Per 100 g.'}{' '}
+          {"\"Not listed\" means the source doesn't report it: unknown, not zero."}
+        </Text>
+        {product.basisConfirmed === false && (
+          <View style={[styles.notice, styles.caution]}>
+            <MaterialCommunityIcons name="scale-balance" size={20} color={colors.amberCaution} />
+            <Text style={[styles.noticeText, { flex: 1 }]}>{"The source doesn't say whether this is measured by weight or volume. Check the label before relying on these values."}</Text>
+          </View>
+        )}
+        {product.derivedValues?.map((d) => (
+          <Text key={d} style={styles.muted}>Calculated: {d}</Text>
+        ))}
 
         <Text
           style={styles.source}

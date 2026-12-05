@@ -79,9 +79,9 @@ export function AddFoodScreen() {
         setCarbs(text(food.carbsGrams));
         setFat(text(food.fatGrams));
         // 0 for an optional value means it wasn't given; show it blank.
-        setFiber(food.fiberGrams ? text(food.fiberGrams) : '');
-        setSugar(food.sugarGrams ? text(food.sugarGrams) : '');
-        setSodium(food.sodiumMilligrams ? text(food.sodiumMilligrams) : '');
+        setFiber(food.fiberGrams !== null && food.fiberGrams !== undefined ? text(food.fiberGrams) : '');
+        setSugar(food.sugarGrams !== null && food.sugarGrams !== undefined ? text(food.sugarGrams) : '');
+        setSodium(food.sodiumMilligrams !== null && food.sodiumMilligrams !== undefined ? text(food.sodiumMilligrams) : '');
       })
       .catch((error) => {
         showAlert("Couldn't load the food", describeApiError(error));

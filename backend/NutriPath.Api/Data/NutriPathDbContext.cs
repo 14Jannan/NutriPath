@@ -21,6 +21,7 @@ public class NutriPathDbContext : DbContext
     public DbSet<SyncJob> SyncJobs => Set<SyncJob>();
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<MealItem> MealItems => Set<MealItem>();
+    public DbSet<FoodPortion> FoodPortions => Set<FoodPortion>();
     public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
     public DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
     public DbSet<AiConversation> AiConversations => Set<AiConversation>();
@@ -101,6 +102,31 @@ public class NutriPathDbContext : DbContext
             .HasMany(m => m.Items)
             .WithOne(mi => mi.Meal)
             .HasForeignKey(mi => mi.MealId);
+
+        // A logged food is optional now that a meal item can be a recipe; deleting a food still
+        // removes its log entries (custom foods in the log can't be deleted in the first place).
+        modelBuilder.Entity<MealItem>()
+            .HasOne(mi => mi.Food)
+            .WithMany()
+            .HasForeignKey(mi => mi.FoodId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<MealItem>().Property(mi => mi.Kind).HasConversion<string>().HasMaxLength(12);
+        modelBuilder.Entity<MealItem>().Property(mi => mi.NutrientStatusSnapshot).HasConversion<string>().HasMaxLength(20);
+
+        modelBuilder.Entity<Food>().Property(f => f.Basis).HasConversion<string>().HasMaxLength(10);
+        modelBuilder.Entity<Food>().Property(f => f.NutrientStatus).HasConversion<string>().HasMaxLength(20);
+        modelBuilder.Entity<Food>()
+            .HasMany(f => f.Portions)
+            .WithOne()
+            .HasForeignKey(p => p.FoodId)
+            .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<FoodPortion>().HasIndex(p => new { p.FoodId, p.Unit });
+        modelBuilder.Entity<FoodPortion>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(p => p.CreatedByUserId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         ConfigureAdmin(modelBuilder);
     }

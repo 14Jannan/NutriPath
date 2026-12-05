@@ -12,8 +12,11 @@ using NutriPath.Api.Services.Admin;
 namespace NutriPath.Api.Controllers.Admin;
 
 public sealed record FoodRequest(string Name, string? NameTamil, string? NameSinhala, string? Category, decimal ServingSizeGrams,
-    decimal Calories, decimal ProteinGrams, decimal CarbsGrams, decimal FatGrams, decimal FiberGrams, decimal SugarGrams,
-    decimal SodiumMilligrams, string? Allergens, bool IsVerified);
+    decimal Calories, decimal ProteinGrams, decimal CarbsGrams, decimal FatGrams, decimal? FiberGrams, decimal? SugarGrams,
+    decimal? SodiumMilligrams, string? Allergens, bool IsVerified,
+    // Optional; null means unknown. Basis is "g" (default) or "ml".
+    string? Basis = null, decimal? SaturatedFatGrams = null, decimal? TransFatGrams = null, decimal? AddedSugarGrams = null,
+    decimal? DensityGramsPerMl = null, string? DensitySource = null);
 public sealed record UsdaSyncRequest(string Query, int PageSize = 10);
 
 /// <summary>Background jobs, system health, the food catalogue and USDA synchronization.</summary>
@@ -110,6 +113,8 @@ public sealed class AdminOperationsController(NutriPathDbContext db, BackgroundJ
         {
             f.Id, f.Name, f.NameTamil, f.NameSinhala, f.Category, source = f.DataSource!.Name, f.ServingSizeGrams, f.Calories,
             f.ProteinGrams, f.CarbsGrams, f.FatGrams, f.FiberGrams, f.SugarGrams, f.SodiumMilligrams, f.Allergens,
+            basis = f.Basis == MeasurementBasis.Volume ? "ml" : "g", nutrientStatus = f.NutrientStatus.ToString(),
+            f.SaturatedFatGrams, f.TransFatGrams, f.AddedSugarGrams, f.DensityGramsPerMl, f.DensitySource,
             allergenStatus = f.Allergens == null ? "Unknown" : f.Allergens == "" ? "NoneDeclared" : "Declared",
             f.IsVerified, f.IsArchived, f.LastUpdatedAtUtc,
         }).ToListAsync(ct);
@@ -228,8 +233,14 @@ public sealed class AdminOperationsController(NutriPathDbContext db, BackgroundJ
     {
         if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Length > 200) throw new AdminRuleException("Enter a name (up to 200 characters).", 400);
         if (r.ServingSizeGrams is <= 0 or > 5000) throw new AdminRuleException("Serving size must be between 0 and 5,000 g.", 400);
-        var values = new[] { r.Calories, r.ProteinGrams, r.CarbsGrams, r.FatGrams, r.FiberGrams, r.SugarGrams, r.SodiumMilligrams };
+        var values = new[] { r.Calories, r.ProteinGrams, r.CarbsGrams, r.FatGrams, r.FiberGrams ?? 0, r.SugarGrams ?? 0, r.SodiumMilligrams ?? 0,
+            r.SaturatedFatGrams ?? 0, r.TransFatGrams ?? 0, r.AddedSugarGrams ?? 0 };
         if (values.Any(v => v < 0)) throw new AdminRuleException("Nutrient values can't be negative.", 400);
+        try { FoodSearchService.ParseBasis(r.Basis); }
+        catch (ArgumentException ex) { throw new AdminRuleException(ex.Message, 400); }
+        if (r.DensityGramsPerMl is <= 0.2m or > 3m) throw new AdminRuleException("Density must be between 0.2 and 3 g/mL.", 400);
+        if (r.DensityGramsPerMl is not null && string.IsNullOrWhiteSpace(r.DensitySource))
+            throw new AdminRuleException("Give the source of the density value.", 400);
         if (r.Calories > 9 * r.ServingSizeGrams + 1) throw new AdminRuleException("Calories are higher than physically possible for this serving (over 9 kcal per gram).", 400);
         if (r.ProteinGrams + r.CarbsGrams + r.FatGrams > r.ServingSizeGrams * 1.05m)
             throw new AdminRuleException("Protein, carbohydrate and fat add up to more than the serving weight.", 400);
@@ -250,6 +261,14 @@ public sealed class AdminOperationsController(NutriPathDbContext db, BackgroundJ
         food.FiberGrams = r.FiberGrams;
         food.SugarGrams = r.SugarGrams;
         food.SodiumMilligrams = r.SodiumMilligrams;
+        food.Basis = FoodSearchService.ParseBasis(r.Basis);
+        food.SaturatedFatGrams = r.SaturatedFatGrams;
+        food.TransFatGrams = r.TransFatGrams;
+        food.AddedSugarGrams = r.AddedSugarGrams;
+        food.DensityGramsPerMl = r.DensityGramsPerMl;
+        food.DensitySource = string.IsNullOrWhiteSpace(r.DensitySource) ? null : r.DensitySource.Trim()[..Math.Min(r.DensitySource.Trim().Length, 120)];
+        // A reviewer's save is a verification only when they mark it verified.
+        if (r.IsVerified) food.NutrientStatus = NutrientDataStatus.Verified;
         // null = not known; "" = none declared (still not a guarantee of allergy safety).
         food.Allergens = r.Allergens?.Trim();
         food.IsVerified = r.IsVerified;
