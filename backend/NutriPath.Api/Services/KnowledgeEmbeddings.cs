@@ -64,7 +64,7 @@ public sealed class LocalEmbeddingService(HttpClient client, IConfiguration conf
 {
     // Kept as the default so existing deployments keep comparing like with like until the
     // multilingual model has been reindexed and validated, then selected in configuration.
-    private const string DefaultModel = EmbeddingModels.MiniLm;
+    public const string DefaultModel = EmbeddingModels.MiniLm;
     private const double NormTolerance = 1e-3;
 
     // Tamil and Sinhala are sent as UTF-8 rather than \uXXXX escapes (6x smaller).

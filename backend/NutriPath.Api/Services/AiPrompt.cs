@@ -10,6 +10,9 @@ namespace NutriPath.Api.Services;
 /// </summary>
 public static class AiPrompt
 {
+    /// <summary>Bump when the rules below change in meaning; shown with the prompt's fingerprint in the admin portal.</summary>
+    public const int Version = 1;
+
     // Explicit numbered rules, because models follow specific structured
     // instructions far more reliably than a vague "be accurate". Rule 1
     // is what enforces "the AI never invents nutrition values" — though

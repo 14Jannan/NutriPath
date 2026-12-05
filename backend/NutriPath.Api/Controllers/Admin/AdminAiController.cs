@@ -158,6 +158,45 @@ public sealed class AdminAiController(NutriPathDbContext db, RuntimeSettingsServ
         });
     }
 
+    /// <summary>
+    /// Every AI task's prompt: version, fingerprint, the shared components it uses and its output
+    /// schema. The fingerprint changes with any wording change, so evaluations can be tied to it.
+    /// </summary>
+    [HttpGet("ai/prompts")]
+    [AdminPermission(Permissions.AiProvidersRead)]
+    public IActionResult Prompts() => Ok(new
+    {
+        chat = Services.Llm.PromptLibrary.ChatPromptInfo(),
+        components = Services.Llm.PromptLibrary.ComponentNames,
+        templates = Services.Llm.PromptLibrary.All.Select(t => new
+        {
+            id = t.Id, version = t.Version, key = t.Key, purpose = t.Purpose, fingerprint = t.Fingerprint,
+            components = t.ComponentNames, instructions = t.Instructions, schema = t.Schema,
+        }),
+    });
+
+    /// <summary>
+    /// What NutriPath relies on each model for, and whether the configured models are known. An
+    /// unknown model still works with conservative defaults but should be evaluated first.
+    /// </summary>
+    [HttpGet("ai/capabilities")]
+    [AdminPermission(Permissions.AiProvidersRead)]
+    public IActionResult Capabilities() => Ok(new
+    {
+        configured = new[]
+        {
+            Services.Llm.ModelCapabilityRegistry.Resolve(AiSettings.Gemini, gemini.Value.Model),
+            Services.Llm.ModelCapabilityRegistry.Resolve(AiSettings.Groq, groq.Value.Model),
+        },
+        registry = Services.Llm.ModelCapabilityRegistry.All,
+        embeddings = new
+        {
+            model = configuration["Knowledge:EmbeddingModel"] ?? Services.LocalEmbeddingService.DefaultModel,
+            enabled = !string.IsNullOrWhiteSpace(configuration["Knowledge:EmbeddingUrl"]),
+            note = "Embeddings use a separate local model and are unaffected by changing the chat model.",
+        },
+    });
+
     [HttpPut("ai/configuration")]
     [AdminPermission(Permissions.AiModelsManage)]
     public async Task<IActionResult> UpdateConfiguration([FromBody] AiConfigurationRequest request, CancellationToken ct)
