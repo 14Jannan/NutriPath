@@ -54,14 +54,22 @@ export function AddFoodScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<LogStackParamList>>();
   const { params } = useRoute<RouteProp<LogStackParamList, 'AddFood'>>();
 
+  // Values read from a nutrition label pre-fill the form; the user checks them before saving.
+  const prefill = params.prefill;
+  const initial = (v: number | null | undefined) => (v === null || v === undefined ? '' : String(v));
   const [name, setName] = useState(params.name ?? '');
-  const [calories, setCalories] = useState('');
-  const [protein, setProtein] = useState('');
-  const [carbs, setCarbs] = useState('');
-  const [fat, setFat] = useState('');
-  const [fiber, setFiber] = useState('');
-  const [sugar, setSugar] = useState('');
-  const [sodium, setSodium] = useState('');
+  const [calories, setCalories] = useState(initial(prefill?.calories));
+  const [protein, setProtein] = useState(initial(prefill?.proteinGrams));
+  const [carbs, setCarbs] = useState(initial(prefill?.carbsGrams));
+  const [fat, setFat] = useState(initial(prefill?.fatGrams));
+  const [fiber, setFiber] = useState(initial(prefill?.fiberGrams));
+  const [sugar, setSugar] = useState(initial(prefill?.sugarGrams));
+  const [sodium, setSodium] = useState(initial(prefill?.sodiumMilligrams));
+  const [saturatedFat, setSaturatedFat] = useState(initial(prefill?.saturatedFatGrams));
+  const [transFat, setTransFat] = useState(initial(prefill?.transFatGrams));
+  const [addedSugar, setAddedSugar] = useState(initial(prefill?.addedSugarGrams));
+  // Per 100 g or per 100 mL, as on the label.
+  const [basis, setBasis] = useState<'g' | 'ml'>(prefill?.basis === 'ml' ? 'ml' : 'g');
   const [saving, setSaving] = useState(false);
 
   const editing = !!params.foodId;
@@ -82,6 +90,10 @@ export function AddFoodScreen() {
         setFiber(food.fiberGrams !== null && food.fiberGrams !== undefined ? text(food.fiberGrams) : '');
         setSugar(food.sugarGrams !== null && food.sugarGrams !== undefined ? text(food.sugarGrams) : '');
         setSodium(food.sodiumMilligrams !== null && food.sodiumMilligrams !== undefined ? text(food.sodiumMilligrams) : '');
+        setSaturatedFat(food.saturatedFatGrams != null ? text(food.saturatedFatGrams) : '');
+        setTransFat(food.transFatGrams != null ? text(food.transFatGrams) : '');
+        setAddedSugar(food.addedSugarGrams != null ? text(food.addedSugarGrams) : '');
+        setBasis(food.basis === 'ml' ? 'ml' : 'g');
       })
       .catch((error) => {
         showAlert("Couldn't load the food", describeApiError(error));
@@ -115,6 +127,13 @@ export function AddFoodScreen() {
       fiberGrams: num(fiber),
       sugarGrams: num(sugar),
       sodiumMilligrams: num(sodium),
+      saturatedFatGrams: num(saturatedFat),
+      transFatGrams: num(transFat),
+      addedSugarGrams: num(addedSugar),
+      basis: basis === 'ml' ? 'ml' : undefined,
+      // The label's serving becomes a portion of the new food.
+      servingAmount: !params.foodId ? (prefill?.servingAmount ?? undefined) : undefined,
+      servingLabel: !params.foodId ? (prefill?.servingLabel ?? undefined) : undefined,
     };
     try {
       if (params.foodId) {
@@ -153,7 +172,9 @@ export function AddFoodScreen() {
             <Text style={styles.noticeText}>
               {editing
                 ? 'Changes apply to future logs. Meals you already logged keep their original values.'
-                : 'Only you can see this food. Use values from a package label or a trusted source, per 100 g.'}
+                : prefill
+                  ? 'Read from the label. Check every value against the package before saving: text recognition can misread numbers.'
+                  : 'Only you can see this food. Use values from a package label or a trusted source, per 100 g.'}
             </Text>
           </View>
 
@@ -169,7 +190,20 @@ export function AddFoodScreen() {
               maxLength={80}
             />
 
-            <Text style={styles.sectionTitle}>Per 100 g</Text>
+            <View style={styles.basisRow}>
+              <Text style={[styles.sectionTitle, { marginTop: 0, flex: 1 }]}>Per 100 {basis === 'ml' ? 'mL' : 'g'}</Text>
+              {(['g', 'ml'] as const).map((b) => (
+                <Pressable
+                  key={b}
+                  onPress={() => setBasis(b)}
+                  style={[styles.basisChip, basis === b && styles.basisChipOn]}
+                  accessibilityRole="button"
+                  accessibilityLabel={b === 'ml' ? 'Values per 100 mL' : 'Values per 100 g'}
+                >
+                  <Text style={[styles.basisText, basis === b && styles.basisTextOn]}>{b === 'ml' ? '100 mL' : '100 g'}</Text>
+                </Pressable>
+              ))}
+            </View>
             <View style={styles.grid}>
               <NumberField label="Calories" unit="kcal" value={calories} onChange={setCalories} />
               <NumberField label="Protein" unit="g" value={protein} onChange={setProtein} />
@@ -178,6 +212,9 @@ export function AddFoodScreen() {
               <NumberField label="Fibre" unit="g" value={fiber} onChange={setFiber} optional />
               <NumberField label="Sugar" unit="g" value={sugar} onChange={setSugar} optional />
               <NumberField label="Sodium" unit="mg" value={sodium} onChange={setSodium} optional />
+              <NumberField label="Saturated fat" unit="g" value={saturatedFat} onChange={setSaturatedFat} optional />
+              <NumberField label="Trans fat" unit="g" value={transFat} onChange={setTransFat} optional />
+              <NumberField label="Added sugar" unit="g" value={addedSugar} onChange={setAddedSugar} optional />
             </View>
 
             {fromMacros !== null && (
@@ -246,6 +283,11 @@ const styles = StyleSheet.create({
   numberInput: { flex: 1, ...typography.bodyMd, color: colors.onSurface },
   unit: { ...typography.labelMd, color: colors.onSurfaceVariant },
   check: { ...typography.bodySm, color: colors.onSurfaceVariant, marginTop: spacing.sm },
+  basisRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.md },
+  basisChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radii.pill, backgroundColor: colors.surfaceContainer },
+  basisChipOn: { backgroundColor: colors.primary },
+  basisText: { ...typography.labelSm, color: colors.onSurface },
+  basisTextOn: { color: colors.onPrimary },
   checkWarn: { color: colors.amberCaution },
   footer: {
     paddingHorizontal: spacing.margin,

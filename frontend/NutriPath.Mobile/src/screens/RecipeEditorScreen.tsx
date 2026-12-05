@@ -31,6 +31,7 @@ import {
 import { searchFoods, FoodSearchResult } from '@/api/foodsApi';
 import { describeApiError } from '@/api/client';
 import { showAlert } from '@/utils/alert';
+import { todayIso } from '@/utils/date';
 import { colors, typography, spacing, radii } from '@/theme';
 
 export interface IngredientDraft {
@@ -87,7 +88,7 @@ export function buildRecipeInput(
 
 export function RecipeEditorScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<LogStackParamList>>();
-  const { recipeId, mealType, date, draft } = useRoute<RouteProp<LogStackParamList, 'RecipeEditor'>>().params ?? {};
+  const { recipeId, mealType, date, draft, scanned } = useRoute<RouteProp<LogStackParamList, 'RecipeEditor'>>().params ?? {};
 
   // Editing keeps the recipe's origin: one whose ingredients came from AI stays marked as such.
   const [recipeSource, setRecipeSource] = useState<'manual' | 'ai-assisted'>('manual');
@@ -169,6 +170,26 @@ export function RecipeEditorScreen() {
     }, 600);
     return () => clearTimeout(timer);
   }, [input, loading]);
+
+  // A product scanned from here comes back as a param: add it once per scan (set during render, not in an effect).
+  const [handledScan, setHandledScan] = useState<number | null>(null);
+  if (scanned && scanned.nonce !== handledScan) {
+    setHandledScan(scanned.nonce);
+    setDrafts((list) => [
+      ...list,
+      {
+        key: newKey(),
+        foodId: scanned.foodId,
+        foodName: scanned.name,
+        name: scanned.name,
+        quantity: '',
+        unit: scanned.basis,
+        state: 'unknown',
+        measuredQuantity: '',
+        measuredUnit: 'g',
+      },
+    ]);
+  }
 
   const update = (key: string, patch: Partial<IngredientDraft>) =>
     setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
@@ -322,10 +343,21 @@ export function RecipeEditorScreen() {
             </Card>
           );
         })}
-        <Pressable style={styles.addButton} onPress={() => setPickerFor('new')} accessibilityRole="button">
-          <MaterialCommunityIcons name="plus" size={16} color={colors.primary} />
-          <Text style={styles.addText}>Add ingredient</Text>
-        </Pressable>
+        <View style={styles.pair}>
+          <Pressable style={[styles.addButton, { flex: 1 }]} onPress={() => setPickerFor('new')} accessibilityRole="button">
+            <MaterialCommunityIcons name="plus" size={16} color={colors.primary} />
+            <Text style={styles.addText}>Add ingredient</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.addButton, { flex: 1 }]}
+            onPress={() => navigation.navigate('BarcodeScan', { mealType: mealType ?? '', date: date ?? todayIso(), forRecipe: true })}
+            accessibilityRole="button"
+            accessibilityLabel="Scan a barcode for an ingredient"
+          >
+            <MaterialCommunityIcons name="barcode-scan" size={16} color={colors.primary} />
+            <Text style={styles.addText}>Scan barcode</Text>
+          </Pressable>
+        </View>
 
         <Text style={styles.section}>Per serving {analyzing && <ActivityIndicator size="small" color={colors.primary} />}</Text>
         <Card>

@@ -40,6 +40,13 @@ export const ENTRY_METHODS: Method[] = [
     go: (nav, mealType, date) => nav.navigate('BarcodeScan', { mealType, date }),
   },
   {
+    key: 'label',
+    icon: 'text-recognition',
+    title: 'Read a nutrition label',
+    detail: 'Photo or pasted text; you check the values before saving',
+    go: (nav, mealType, date) => nav.navigate('LabelScan', { mealType, date }),
+  },
+  {
     key: 'custom',
     icon: 'pencil-plus-outline',
     title: 'Add your own food',

@@ -54,6 +54,10 @@ builder.Services.AddScoped<IMealService, MealService>();
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<RecipeExtractionService>();
 builder.Services.AddScoped<NutriPath.Api.Services.Llm.AiToolbox>();
+// Nutrition-label photos: read by an OCR provider only when one is configured (Ocr:Provider).
+builder.Services.AddHttpClient<NutriPath.Api.Services.Ocr.GoogleVisionOcrProvider>(c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddTransient<NutriPath.Api.Services.Ocr.IOcrProvider>(sp => sp.GetRequiredService<NutriPath.Api.Services.Ocr.GoogleVisionOcrProvider>());
+builder.Services.AddTransient<NutriPath.Api.Services.Ocr.OcrProviderResolver>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IProfileInsightService, ProfileInsightService>();
 builder.Services.AddScoped<INutritionService, NutritionService>();

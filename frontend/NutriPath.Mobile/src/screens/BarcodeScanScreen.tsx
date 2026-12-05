@@ -23,7 +23,7 @@ const levelText = { contains: 'Contains', 'may contain': 'May contain', ingredie
 
 export function BarcodeScanScreen() {
   const navigation = useNavigation<Nav>();
-  const { mealType, date } = useRoute<RouteProp<LogStackParamList, 'BarcodeScan'>>().params;
+  const { mealType, date, forRecipe } = useRoute<RouteProp<LogStackParamList, 'BarcodeScan'>>().params;
   const focused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
@@ -146,13 +146,29 @@ export function BarcodeScanScreen() {
           </Card>
         )}
 
-        {product && <ProductResult product={product} onLog={() => navigation.replace('FoodDetail', { foodId: product.food.id, mealType, date })} onRescan={reset} />}
+        {product && (
+          <ProductResult
+            product={product}
+            actionLabel={forRecipe ? 'Add to recipe' : undefined}
+            onLog={() =>
+              forRecipe
+                ? // Back to the recipe being built, which adds the product as an ingredient.
+                  navigation.popTo(
+                    'RecipeEditor',
+                    { scanned: { foodId: product.food.id, name: product.food.name, basis: product.food.basis === 'ml' ? 'ml' : 'g', nonce: Date.now() } },
+                    { merge: true }
+                  )
+                : navigation.replace('FoodDetail', { foodId: product.food.id, mealType, date })
+            }
+            onRescan={reset}
+          />
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function ProductResult({ product, onLog, onRescan }: { product: PackagedImport; onLog: () => void; onRescan: () => void }) {
+function ProductResult({ product, onLog, onRescan, actionLabel }: { product: PackagedImport; onLog: () => void; onRescan: () => void; actionLabel?: string }) {
   const f = product.food;
   // "unknown" entries mean there was nothing to check against, shown as the caution below, not a match.
   const warned = product.allergyMatches.some((m) => m.level !== 'unknown');
@@ -232,7 +248,7 @@ function ProductResult({ product, onLog, onRescan }: { product: PackagedImport; 
           Data: {product.sourceName} contributors (ODbL). Community-provided; check the label.
         </Text>
       </Card>
-      <Button label="Log this food" onPress={onLog} variant={warned ? 'secondary' : 'primary'} />
+      <Button label={actionLabel ?? 'Log this food'} onPress={onLog} variant={warned ? 'secondary' : 'primary'} />
       <Button label="Scan another" variant="secondary" onPress={onRescan} />
     </>
   );

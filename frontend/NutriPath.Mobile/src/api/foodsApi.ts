@@ -129,3 +129,54 @@ export async function importBarcode(barcode: string): Promise<PackagedImport> {
   const response = await apiClient.post<PackagedImport>(`/api/foods/barcode/${encodeURIComponent(barcode)}/import`);
   return response.data;
 }
+
+/** A nutrition label as read by the backend, per 100 g or 100 mL. null = not found (unknown, not zero). */
+export interface LabelReading {
+  basis: 'g' | 'ml' | null;
+  basisFound: boolean;
+  calories: number | null;
+  proteinGrams: number | null;
+  carbsGrams: number | null;
+  fatGrams: number | null;
+  saturatedFatGrams: number | null;
+  transFatGrams: number | null;
+  fiberGrams: number | null;
+  sugarGrams: number | null;
+  addedSugarGrams: number | null;
+  sodiumMilligrams: number | null;
+  servingAmount: number | null;
+  servingUnit: string | null;
+  servingLabel: string | null;
+  found: string[];
+  missing: string[];
+  derived: string[];
+  warnings: string[];
+  hasCoreValues: boolean;
+}
+
+export interface LabelScan {
+  reading: LabelReading;
+  ocrProvider: string | null;
+  recognisedText: string | null;
+}
+
+export async function getLabelScanStatus(): Promise<{ imageScanAvailable: boolean; provider: string | null }> {
+  const response = await apiClient.get('/api/foods/label/status');
+  return response.data;
+}
+
+export async function parseLabelText(text: string): Promise<LabelScan> {
+  const response = await apiClient.post<LabelScan>('/api/foods/label/parse', { text });
+  return response.data;
+}
+
+// Uploads a label photo for text recognition. The photo isn't stored.
+export async function scanLabelPhoto(uri: string): Promise<LabelScan> {
+  const form = new FormData();
+  form.append('image', { uri, name: 'label.jpg', type: 'image/jpeg' } as unknown as Blob);
+  const response = await apiClient.post<LabelScan>('/api/foods/label/scan', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
+  });
+  return response.data;
+}
