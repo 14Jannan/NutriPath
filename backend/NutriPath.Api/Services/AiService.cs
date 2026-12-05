@@ -29,6 +29,7 @@ public class AiService : IAiService
     private readonly IMessageProtector _protector;
     private readonly Admin.RuntimeSettingsStore? _runtime;
     private readonly Admin.PlatformSettingsStore? _platform;
+    private readonly AiToolbox? _tools;
 
     public AiService(
         IAiContextBuilder contextBuilder,
@@ -38,8 +39,9 @@ public class AiService : IAiService
         IOptions<AiSettings> settings,
         NutriPathDbContext db,
         IMessageProtector protector,
-        Admin.RuntimeSettingsStore? runtime = null, Admin.PlatformSettingsStore? platform = null)
+        Admin.RuntimeSettingsStore? runtime = null, Admin.PlatformSettingsStore? platform = null, AiToolbox? tools = null)
     {
+        _tools = tools;
         _runtime = runtime;
         _platform = platform;
         _contextBuilder = contextBuilder;
@@ -132,6 +134,23 @@ public class AiService : IAiService
         // ---- 1. STRUCTURED retrieval: exact facts, plain EF Core queries ----
         var structuredContextJson = await _contextBuilder.BuildContextAsync(userId, question, clock);
 
+        // ---- 1b. Read-only tools: saved recipes named in the question, with the portion asked about,
+        // calculated by the backend; optionally a model-planned lookup (admin setting). Results join the
+        // structured data, so the answer validator accepts exactly these numbers and no others.
+        var toolCalls = new List<AiToolCall>();
+        var planningTokens = 0;
+        if (_tools is not null)
+        {
+            toolCalls.AddRange(await _tools.RouteAsync(userId, question, cancellationToken));
+            if (toolCalls.Count == 0 && _runtime?.Ai.Doc.ToolPlanningEnabled == true)
+            {
+                var (planned, tokens) = await _tools.PlanAsync(userId, llm, question, resolved.Code, cancellationToken);
+                toolCalls.AddRange(planned);
+                planningTokens = tokens;
+            }
+            structuredContextJson = AiToolbox.WithResults(structuredContextJson, toolCalls);
+        }
+
         // ---- 2. SEMANTIC retrieval: relevant knowledge, similarity search ----
         var retrievalStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         await _retrieval.EnsureIndexBuiltAsync();
@@ -200,6 +219,7 @@ public class AiService : IAiService
                 model = reply.Model,
                 failedOverFrom,
                 selfCorrected = outcome.Corrected ? outcome.FirstProblem : null,
+                tools = toolCalls.Select(c => new { c.Tool, c.Origin, ok = c.Error is null }),
                 validationProblem = grounded.Problem,
             })),
         };
@@ -208,7 +228,7 @@ public class AiService : IAiService
         if (answer == GroundedNutritionAnswer.UnverifiedAllergySafety(resolved.Code))
             Admin.QualityService.RaiseBlockedAllergyGuarantee(_db, resolved.Code, reply.Provider, reply.Model);
 
-        _db.AiUsageRecords.Add(new AiUsageRecord { UserId = userId, Tokens = outcome.TotalTokens });
+        _db.AiUsageRecords.Add(new AiUsageRecord { UserId = userId, Tokens = outcome.TotalTokens + planningTokens });
         // Operational metadata for the admin portal; no prompt or answer text.
         _db.AiRequestMetrics.Add(new Models.Admin.AiRequestMetric
         {

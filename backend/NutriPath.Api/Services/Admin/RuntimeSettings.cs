@@ -20,6 +20,8 @@ public sealed class AiRuntimeDocument
     public bool GroqEnabled { get; set; } = true;
     /// <summary>Retry once on the other provider when one is unavailable (privacy guard still applies).</summary>
     public bool? FailoverEnabled { get; set; }
+    /// <summary>Let the model choose read-only lookups (tool-planning prompt) before answering. Costs one extra call per question.</summary>
+    public bool? ToolPlanningEnabled { get; set; }
     public string? GeminiModel { get; set; }
     public double? GeminiTemperature { get; set; }
     public int? GeminiMaxOutputTokens { get; set; }

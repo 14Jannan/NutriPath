@@ -11,7 +11,7 @@ namespace NutriPath.Api.Services;
 public static class AiPrompt
 {
     /// <summary>Bump when the rules below change in meaning; shown with the prompt's fingerprint in the admin portal.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     // Explicit numbered rules, because models follow specific structured
     // instructions far more reliably than a vague "be accurate". Rule 1
@@ -64,6 +64,11 @@ public static class AiPrompt
         11) Return a JSON object with answer (string), sourceIds (array of retrieved document GUIDs
             actually supporting the answer), and insufficientEvidence (boolean). Never include
             URLs, markdown links or a bibliography in answer.
+        12) "toolResults" holds the user's saved recipes as calculated by NutriPath (per serving, per 100 g
+            and, when asked, a "portion"). Quote those values exactly. Never scale, add or convert them
+            yourself: if the user asks about an amount that has no "portion" result, say they can see it in
+            the recipe's portion calculator. If "completeness" is not "complete", say the figures are
+            incomplete or minimums ("atLeast"). Mention any "allergyMatches".
 
         TONE: warm, upbeat and a little playful — like a friendly student coach. A light
         joke or pun is welcome when it fits (never about body weight or appearance, and

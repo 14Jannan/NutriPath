@@ -149,10 +149,11 @@ public static partial class PromptLibrary
 
     // Each task file adds its templates here (see the partial declarations).
     private static IEnumerable<PromptTemplate> TaskTemplates() =>
-        new[] { RecipeTemplates(), LabelTemplates() }.SelectMany(t => t);
+        new[] { RecipeTemplates(), LabelTemplates(), ToolTemplates() }.SelectMany(t => t);
 
     private static partial IEnumerable<PromptTemplate> RecipeTemplates();
     private static partial IEnumerable<PromptTemplate> LabelTemplates();
+    private static partial IEnumerable<PromptTemplate> ToolTemplates();
 
     /// <summary>
     /// The nutrition chat prompt lives in <see cref="AiPrompt"/> (shared with the evaluation CLI). It is

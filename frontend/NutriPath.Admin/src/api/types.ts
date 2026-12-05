@@ -71,6 +71,8 @@ export interface AiRuntimeDocument {
   provider?: string | null;
   geminiEnabled: boolean;
   failoverEnabled?: boolean | null;
+  // Let the model pick read-only lookups (saved recipes) before answering; one extra call per question.
+  toolPlanningEnabled?: boolean | null;
   groqEnabled: boolean;
   geminiModel?: string | null;
   geminiTemperature?: number | null;

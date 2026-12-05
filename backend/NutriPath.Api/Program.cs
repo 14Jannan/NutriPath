@@ -53,6 +53,7 @@ builder.Services.AddHttpClient<IPackagedFoodProvider, OpenFoodFactsProvider>(cli
 builder.Services.AddScoped<IMealService, MealService>();
 builder.Services.AddScoped<RecipeService>();
 builder.Services.AddScoped<RecipeExtractionService>();
+builder.Services.AddScoped<NutriPath.Api.Services.Llm.AiToolbox>();
 builder.Services.AddScoped<IProfileService, ProfileService>();
 builder.Services.AddScoped<IProfileInsightService, ProfileInsightService>();
 builder.Services.AddScoped<INutritionService, NutritionService>();

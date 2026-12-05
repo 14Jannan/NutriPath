@@ -86,6 +86,10 @@ export default function ConfigurationPage() {
                 <Switch label="Groq enabled" checked={doc.groqEnabled} disabled={!editable} onChange={(v) => set({ groqEnabled: v })} />
                 <Switch label="Automatic failover" checked={doc.failoverEnabled ?? e.failoverEnabled} disabled={!editable} onChange={(v) => set({ failoverEnabled: v })} />
                 <p className="text-xs text-muted">If a provider is down or rate limited, retry once on the other. Real users never fail over to free-tier Gemini.</p>
+                <Switch label="Model-planned lookups" checked={doc.toolPlanningEnabled ?? false} disabled={!editable} onChange={(v) => set({ toolPlanningEnabled: v })} />
+                <p className="text-xs text-muted">
+                  Lets the model choose read-only lookups of the user&apos;s saved recipes before answering (one extra model call per question). Recipes named in a question are always looked up, without this.
+                </p>
               </div>
             </div>
           </Card>
