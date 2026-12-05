@@ -61,8 +61,11 @@ git pull
 docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file infrastructure/docker/.env.production up -d --build
 ```
 
-`migrate` runs again automatically and applies only new migrations. All migrations so far are
-additive, so the previous image can run against the newer schema if you need to roll back the code.
+`migrate` runs again automatically and applies only new migrations. Take a backup before
+updating. Migrations up to `AddAdminOperations` are additive, so the previous image can run
+against them. The recipe and nutrient-provenance release is not: to roll its code back, roll back
+the schema first or restore the backup. See
+[recipe-analysis-ai-platform.md](recipe-analysis-ai-platform.md#migrations).
 
 ## Backups and restores
 
@@ -89,6 +92,8 @@ Practise a restore before you need one.
 - The API trusts `X-Forwarded-For` only from the `web` container's network (`Https__KnownNetworks`),
   so per-user rate limits work behind the proxy and clients can't spoof their address.
 - Caddy sets HSTS, a strict Content-Security-Policy and frame blocking for the portal.
+- Label photo scanning is off until `Ocr__Provider=google-vision` and `Ocr__GoogleVision__ApiKey`
+  are set; pasting label text works without it.
 - Free-tier Gemini is kept away from real users (`Gemini__FreeTier=true`,
   `Gemini__RealUserDataApproved=false`); change this only after a privacy review.
 
