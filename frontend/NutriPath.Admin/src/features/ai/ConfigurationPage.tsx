@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { History, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
-import { api } from '@/api/client';
+import { api, ApiError } from '@/api/client';
 import type { AiRuntimeDocument } from '@/api/types';
 import { Badge, Button, Card, CardHeader, EmptyState, ErrorState, Field, Input, LoadingState, PageHeader, Select, Switch } from '@/components/ui';
 import { ConfirmDialog } from '@/components/overlays';
 import { useAction } from '@/lib/hooks';
 import { useAuth } from '@/providers/auth';
 import { formatDateTime, number } from '@/lib/utils';
+import { ModelEvaluationCard } from './ModelEvaluationCard';
 
 interface ConfigResponse {
   version: number;
@@ -43,7 +45,21 @@ export default function ConfigurationPage() {
   }, [config.data]);
 
   const invalidate = [['ai-config'], ['ai-config-history'], ['ai-providers']];
-  const save = useAction(() => api<{ version: number }>('/api/admin/ai/configuration', { method: 'PUT', body: { configuration: doc, expectedVersion: config.data!.version, note: note || null } }), { success: (r) => `Saved as version ${r.version}. Applies to new requests within seconds.`, invalidate });
+  // A model NutriPath doesn't know needs a passing evaluation, or an explicit override (audited).
+  const [unevaluated, setUnevaluated] = useState<string | null>(null);
+  const save = useAction(
+    (acceptUnevaluatedModel: boolean = false) =>
+      api<{ version: number }>('/api/admin/ai/configuration', { method: 'PUT', body: { configuration: doc, expectedVersion: config.data!.version, note: note || null, acceptUnevaluatedModel } }),
+    { success: (r) => `Saved as version ${r.version}. Applies to new requests within seconds.`, invalidate, silentError: true },
+  );
+  const submit = (accept = false) =>
+    save.mutate(accept, {
+      onSuccess: () => setNote(''),
+      onError: (error) => {
+        if (error instanceof ApiError && error.code === 'model_not_evaluated') setUnevaluated(error.message);
+        else toast.error(error instanceof Error ? error.message : 'The action failed.');
+      },
+    });
   const rollback = useAction(() => api<{ version: number }>(`/api/admin/ai/configuration/rollback/${rollbackTo}`, { method: 'POST', body: { expectedVersion: config.data!.version } }), { success: (r) => `Rolled back; now version ${r.version}.`, invalidate, silentError: true });
 
   if (config.isError) return <ErrorState error={config.error} onRetry={() => void config.refetch()} />;
@@ -67,7 +83,7 @@ export default function ConfigurationPage() {
         title="AI configuration"
         icon={<SlidersHorizontal className="h-5 w-5" />}
         description={<>Runtime settings for the assistant, versioned with history and rollback. Version <strong>{current.version}</strong>. Privacy routing (which users may reach free-tier Gemini) is deployment-only and not editable here.</>}
-        actions={editable && <Button disabled={!dirty} loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => setNote('') })}><Save className="h-4 w-4" /> Save changes</Button>}
+        actions={editable && <Button disabled={!dirty} loading={save.isPending} onClick={() => submit()}><Save className="h-4 w-4" /> Save changes</Button>}
       />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className="space-y-4 xl:col-span-2">
@@ -114,6 +130,7 @@ export default function ConfigurationPage() {
             <CardHeader title="Groq" />
             <div className="px-5 pb-5">{modelField('groq-model', 'Model', doc.groqModel, e.groqModel, groqModels.data, (v) => set({ groqModel: v }))}</div>
           </Card>
+          <ModelEvaluationCard />
           <Card>
             <CardHeader title="Languages and limits" />
             <div className="grid gap-4 px-5 pb-5 sm:grid-cols-2">
@@ -146,7 +163,7 @@ export default function ConfigurationPage() {
             <Card className="p-4">
               <Field label="Change note (optional, shown in history)" htmlFor="note"><Input id="note" maxLength={200} value={note} onChange={(ev) => setNote(ev.target.value)} /></Field>
               <div className="mt-3 flex gap-2">
-                <Button loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => setNote('') })}><Save className="h-4 w-4" /> Save changes</Button>
+                <Button loading={save.isPending} onClick={() => submit()}><Save className="h-4 w-4" /> Save changes</Button>
                 <Button variant="ghost" onClick={() => setDoc(structuredClone(current.configuration))}>Discard</Button>
               </div>
             </Card>
@@ -170,6 +187,17 @@ export default function ConfigurationPage() {
           )}
         </Card>
       </div>
+      <ConfirmDialog
+        open={unevaluated !== null}
+        onOpenChange={(o) => !o && setUnevaluated(null)}
+        title="Activate a model that hasn't passed evaluation?"
+        description={<>{unevaluated} {canSwitchProvider ? 'Activating it anyway is recorded in the history and audit log.' : 'Ask an administrator with ai.providers.manage, or run the evaluation first.'}</>}
+        confirmLabel="Activate anyway"
+        tone="danger"
+        onConfirm={async () => {
+          if (canSwitchProvider) submit(true);
+        }}
+      />
       <ConfirmDialog open={rollbackTo !== null} onOpenChange={(o) => !o && setRollbackTo(null)} title={`Restore version ${rollbackTo}?`} description="This saves a new version with that version's settings. The current settings stay in history." confirmLabel="Restore" onConfirm={() => rollback.mutateAsync(undefined)} />
     </>
   );

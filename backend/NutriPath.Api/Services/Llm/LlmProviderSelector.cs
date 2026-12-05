@@ -41,7 +41,20 @@ public sealed class LlmProviderSelector(
     NutriPathDbContext db,
     IServiceProvider services) : ILlmProviderSelector
 {
+    private ProviderCircuitBreaker? Breaker => services.GetService<ProviderCircuitBreaker>();
+
     public async Task<ILlmClient> SelectAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var chosen = await SelectPermittedAsync(userId, cancellationToken);
+        // A provider that keeps failing is skipped for a short pause when a permitted fallback exists;
+        // without one the request still goes to it (and acts as the test request).
+        if (Breaker?.IsOpen(chosen.Provider) == true &&
+            await SelectFallbackAsync(userId, chosen.Provider, cancellationToken) is { } fallback)
+            return fallback;
+        return chosen;
+    }
+
+    private async Task<ILlmClient> SelectPermittedAsync(Guid userId, CancellationToken cancellationToken)
     {
         var provider = Normalize(ai.Value.Provider)
             ?? throw new LlmProviderNotPermittedException($"Unknown AI provider '{ai.Value.Provider}'.");
@@ -95,9 +108,13 @@ public sealed class LlmProviderSelector(
             string.Equals(d.Trim().TrimStart('@'), domain, StringComparison.OrdinalIgnoreCase));
     }
 
-    private ILlmClient ResolveClient(string provider) => provider == AiSettings.Gemini
-        ? services.GetRequiredService<GeminiClient>()
-        : services.GetRequiredService<GroqLlmClient>();
+    private ILlmClient ResolveClient(string provider)
+    {
+        ILlmClient client = provider == AiSettings.Gemini
+            ? services.GetRequiredService<GeminiClient>()
+            : services.GetRequiredService<GroqLlmClient>();
+        return Breaker is { } breaker ? new HealthTrackedLlmClient(client, breaker) : client;
+    }
 
     private static string? Normalize(string? provider) => provider?.Trim().ToLowerInvariant() switch
     {

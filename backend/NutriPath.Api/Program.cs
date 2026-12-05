@@ -231,6 +231,9 @@ builder.Services.AddHttpClient<IGroqClient, GroqClient>((HttpClient http, IServi
 builder.Services.Configure<AiSettings>(builder.Configuration.GetSection("AI"));
 builder.Services.Configure<GeminiSettings>(builder.Configuration.GetSection("Gemini"));
 builder.Services.AddSingleton<ChatRequestGate>();
+builder.Services.AddSingleton<NutriPath.Api.Services.Llm.ProviderCircuitBreaker>();
+builder.Services.AddScoped<NutriPath.Api.Services.Llm.IEvaluationClientFactory, NutriPath.Api.Services.Llm.EvaluationClientFactory>();
+builder.Services.AddScoped<NutriPath.Api.Services.Llm.ModelEvaluationService>();
 builder.Services.AddScoped<NutriPath.Api.Services.Multilingual.ILanguageResolver>(sp =>
     new NutriPath.Api.Services.Multilingual.LanguageResolver(sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsSnapshot<AiSettings>>()));
 builder.Services.AddScoped<NutriPath.Api.Services.Llm.GroqLlmClient>();

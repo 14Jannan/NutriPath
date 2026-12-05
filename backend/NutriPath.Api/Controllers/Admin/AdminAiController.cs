@@ -12,7 +12,13 @@ using NutriPath.Api.Services.Admin;
 
 namespace NutriPath.Api.Controllers.Admin;
 
-public sealed record AiConfigurationRequest(AiRuntimeDocument Configuration, int ExpectedVersion, string? Note);
+/// <param name="AcceptUnevaluatedModel">
+/// Activate a model NutriPath doesn't know and that hasn't passed the evaluation for the current
+/// prompt. Needs the provider-management permission and is recorded in the audit log.
+/// </param>
+public sealed record AiConfigurationRequest(AiRuntimeDocument Configuration, int ExpectedVersion, string? Note,
+    bool AcceptUnevaluatedModel = false);
+public sealed record ModelEvaluationRequest(string Provider, string Model);
 public sealed record RollbackRequest(int ExpectedVersion);
 public sealed record ReplaceKeyRequest(string ApiKey);
 
@@ -204,9 +210,80 @@ public sealed class AdminAiController(NutriPathDbContext db, RuntimeSettingsServ
         if (request.Configuration.Provider is not null && request.Configuration.Provider != ai.Value.Provider &&
             !User.Has(Permissions.AiProvidersManage))
             return Forbid();
-        var version = await settings.UpdateAiAsync(request.Configuration, request.ExpectedVersion, User.UserId(), request.Note, ct);
+
+        // Switching to a model NutriPath has no capability entry for needs a passing evaluation
+        // against the current prompt first, or an explicit, audited override.
+        var evaluations = HttpContext.RequestServices.GetRequiredService<Services.Llm.ModelEvaluationService>();
+        var unevaluated = new List<string>();
+        foreach (var (provider, model, current) in new[]
+                 {
+                     (AiSettings.Gemini, request.Configuration.GeminiModel, gemini.Value.Model),
+                     (AiSettings.Groq, request.Configuration.GroqModel, groq.Value.Model),
+                 })
+        {
+            if (string.IsNullOrWhiteSpace(model) || string.Equals(model.Trim(), current, StringComparison.OrdinalIgnoreCase)) continue;
+            if (Services.Llm.ModelCapabilityRegistry.Resolve(provider, model).Known) continue;
+            var report = await evaluations.CurrentAsync(provider, model, ct);
+            if (report is not { Recommended: true }) unevaluated.Add($"{provider}/{model.Trim()}");
+        }
+        var note = request.Note;
+        if (unevaluated.Count > 0)
+        {
+            if (!request.AcceptUnevaluatedModel)
+                return Conflict(new
+                {
+                    code = "model_not_evaluated",
+                    models = unevaluated,
+                    message = $"{string.Join(", ", unevaluated)} isn't a model NutriPath knows and hasn't passed the evaluation " +
+                              "for the current prompt. Run the evaluation first, or confirm to activate it anyway.",
+                });
+            if (!User.Has(Permissions.AiProvidersManage)) return Forbid();
+            note = $"[Activated without a passing evaluation: {string.Join(", ", unevaluated)}] {note}".Trim();
+        }
+        var version = await settings.UpdateAiAsync(request.Configuration, request.ExpectedVersion, User.UserId(), note, ct);
         return Ok(new { version });
     }
+
+    /// <summary>
+    /// Runs the synthetic model-output suite against a model (the active one or a candidate); the
+    /// retrieval benchmarks under /api/admin/evaluations don't call a model. Sends
+    /// only fixed synthetic recipes, never user data, and stores the scores, not the replies.
+    /// </summary>
+    [HttpPost("ai/model-evaluations")]
+    [AdminPermission(Permissions.AiEvaluate)]
+    public async Task<IActionResult> Evaluate([FromBody] ModelEvaluationRequest request,
+        [FromServices] Services.Llm.ModelEvaluationService evaluations, [FromServices] AdminAudit audit, CancellationToken ct)
+    {
+        var provider = ExternalProviders.Normalize(request.Provider);
+        if (provider is not (AiSettings.Gemini or AiSettings.Groq)) return BadRequest(new { message = "Choose Gemini or Groq." });
+        var model = request.Model?.Trim() ?? "";
+        if (model.Length is 0 or > 100 || !System.Text.RegularExpressions.Regex.IsMatch(model, @"^[A-Za-z0-9._:/\-]+$"))
+            return BadRequest(new { message = "Enter a valid model name." });
+        var report = await evaluations.RunAsync(provider, model, ct);
+        await audit.WriteAsync("ai.model.evaluate", resourceType: "AiModel", resourceId: $"{provider}/{model}",
+            summary: $"{report.Passed}/{report.Total} cases passed (prompt {report.TemplateKey} {report.Fingerprint[..12]})", cancellationToken: ct);
+        return Ok(report);
+    }
+
+    [HttpGet("ai/model-evaluations")]
+    [AdminPermission(Permissions.AiEvaluate)]
+    public async Task<IActionResult> Evaluations([FromServices] Services.Llm.ModelEvaluationService evaluations, CancellationToken ct) =>
+        Ok(new
+        {
+            passThreshold = Services.Llm.ModelEvaluationService.PassThreshold,
+            suite = Services.Llm.ModelEvaluationService.Suite.Select(c => new { c.Id, c.Language }),
+            reports = await evaluations.ListAsync(ct),
+        });
+
+    /// <summary>Which providers are currently being skipped after repeated failures.</summary>
+    [HttpGet("ai/reliability")]
+    [AdminPermission(Permissions.AiProvidersRead)]
+    public IActionResult Reliability([FromServices] Services.Llm.ProviderCircuitBreaker breaker) => Ok(new
+    {
+        failureThreshold = Services.Llm.ProviderCircuitBreaker.FailureThreshold,
+        pauseSeconds = (int)Services.Llm.ProviderCircuitBreaker.OpenFor.TotalSeconds,
+        providers = breaker.Snapshot(),
+    });
 
     [HttpGet("ai/configuration/history")]
     [AdminPermission(Permissions.AiProvidersRead)]
