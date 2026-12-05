@@ -328,6 +328,17 @@ public static class AllergenMatcher
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(a => new AllergyMatch(a, "unknown"));
     }
 
+    /// <summary>
+    /// Whether any of the texts (a food name, allergen tags, an ingredient list) mentions the
+    /// allergy or a known synonym: "dairy" also finds "whey" and "ghee", "nuts" also finds "cashew".
+    /// </summary>
+    public static bool Mentions(string allergy, params string?[] texts)
+    {
+        if (string.IsNullOrWhiteSpace(allergy)) return false;
+        var words = WordsFor(allergy);
+        return texts.Any(t => Contains(t, words));
+    }
+
     private static string[] WordsFor(string allergy)
     {
         var a = allergy.Trim().ToLowerInvariant();

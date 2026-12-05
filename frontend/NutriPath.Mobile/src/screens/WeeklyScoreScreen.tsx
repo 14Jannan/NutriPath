@@ -50,7 +50,15 @@ export function WeeklyScoreScreen() {
     }, [])
   );
 
-  const targetsMet = score?.components.filter((c) => c.percent >= 90).length ?? 0;
+  const scored = score?.components.filter((c) => !c.excluded) ?? [];
+  const targetsMet = scored.filter((c) => c.percent >= 90).length;
+  const parts: [string, number | null | undefined][] = score
+    ? [
+        ['Quality', score.quality],
+        ['Consistency', score.consistency],
+        ['Data complete', score.completeness],
+      ]
+    : [];
   const dayLabels = lastSevenDayLabels();
 
   return (
@@ -78,6 +86,16 @@ export function WeeklyScoreScreen() {
                 <Text style={styles.bigScoreOutOf}> / 100</Text>
               </Text>
               <Text style={styles.cardSubtitle}>Based on your last 7 days of logged meals.</Text>
+              {parts.some(([, v]) => v != null) && (
+                <View style={styles.partsRow}>
+                  {parts.map(([label, value]) => (
+                    <View key={label} style={styles.part}>
+                      <Text style={styles.partValue}>{value != null ? `${value}%` : '–'}</Text>
+                      <Text style={styles.partLabel}>{label}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
               <Text style={styles.footnote}>
                 Never a medical verdict — calculated from balanced nutrient distribution.
               </Text>
@@ -102,7 +120,7 @@ export function WeeklyScoreScreen() {
               <View style={styles.gaugeHeader}>
                 <Text style={styles.cardTitle}>Nutrient Components</Text>
                 <Text style={styles.balancedPill}>
-                  Target Met: {targetsMet}/{score.components.length}
+                  Target Met: {targetsMet}/{scored.length}
                 </Text>
               </View>
               {score.components.map((c) => {
@@ -112,18 +130,31 @@ export function WeeklyScoreScreen() {
                     <MaterialCommunityIcons name={look.icon} size={18} color={look.color} style={{ marginTop: 2 }} />
                     <View style={{ flex: 1 }}>
                       <View style={styles.componentTitleRow}>
-                        <Text style={styles.componentLabel}>{c.label}</Text>
+                        <Text style={styles.componentLabel}>
+                          {c.label}
+                          {c.lowConfidence && !c.excluded ? ' · estimate' : ''}
+                        </Text>
                         <Text style={[styles.componentStatus, { color: look.color }]}>
-                          {c.percent}% · {c.status}
+                          {c.excluded ? c.status : `${c.percent}% · ${c.status}`}
                         </Text>
                       </View>
-                      <ProgressBar progress={c.percent / 100} color={look.color} />
+                      {!c.excluded && <ProgressBar progress={c.percent / 100} color={look.color} />}
                       <Text style={styles.componentNote}>{c.note}</Text>
                     </View>
                   </View>
                 );
               })}
             </Card>
+
+            {score.notes && score.notes.length > 0 && (
+              <Card style={{ marginTop: spacing.sm }}>
+                {score.notes.map((n) => (
+                  <Text key={n} style={styles.componentNote}>
+                    {n}
+                  </Text>
+                ))}
+              </Card>
+            )}
           </>
         )}
       </ScrollView>
@@ -143,6 +174,10 @@ const styles = StyleSheet.create({
   bigScoreOutOf: { ...typography.headlineMd, fontSize: 18, color: colors.onSurfaceVariant },
   cardSubtitle: { ...typography.labelSm, color: colors.onSurfaceVariant, marginTop: 4 },
   footnote: { ...typography.bodySm, color: colors.outline, textAlign: 'center', marginTop: spacing.sm },
+  partsRow: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
+  part: { alignItems: 'center' },
+  partValue: { ...typography.labelLg, color: colors.onSurface },
+  partLabel: { ...typography.labelSm, color: colors.onSurfaceVariant },
   gaugeHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: spacing.sm },
   balancedPill: {
     ...typography.labelSm,

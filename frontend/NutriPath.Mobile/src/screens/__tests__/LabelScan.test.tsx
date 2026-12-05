@@ -18,6 +18,7 @@ jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => true,
 }));
 jest.mock('expo-camera', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factories can't use imports
   const { View } = require('react-native');
   return { useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()], CameraView: () => <View testID="camera" /> };
 });

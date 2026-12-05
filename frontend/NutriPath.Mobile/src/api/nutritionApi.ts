@@ -27,6 +27,12 @@ export interface ScoreComponent {
   percent: number;
   note: string;
   tone: 'good' | 'neutral' | 'warn';
+  // Some logged items had no value for this nutrient: the average is a lower bound.
+  lowConfidence?: boolean;
+  // Too little data: left out of the overall score.
+  excluded?: boolean;
+  // Share (0-100) of logged items with a value for this nutrient.
+  coverage?: number;
 }
 
 export interface WeeklyScore {
@@ -34,6 +40,13 @@ export interface WeeklyScore {
   // Oldest first, ending with today.
   dailyScores: number[];
   components: ScoreComponent[];
+  // The overall split into its parts (null before anything is logged).
+  quality?: number | null;
+  consistency?: number | null;
+  // Share of logged items with every value the score uses.
+  completeness?: number | null;
+  rulesVersion?: string;
+  notes?: string[] | null;
 }
 
 export async function getDailyNutrition(date: string = todayIso()): Promise<DailyNutrition> {

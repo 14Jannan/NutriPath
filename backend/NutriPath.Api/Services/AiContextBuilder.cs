@@ -165,9 +165,15 @@ public class AiContextBuilder : IAiContextBuilder
                             "the average stayed within the healthy limit; lower means it went over. For the " +
                             "others, 100 means the daily target was met. Consistency is the share of breakfast, " +
                             "lunch and dinner logged over the last 7 days. An overall score of 0 with every " +
-                            "component 'No data' means nothing was logged this week.",
+                            "component 'No data' means nothing was logged this week. A component marked " +
+                            "lowConfidence had items with no value for that nutrient (its average is a lower " +
+                            "bound); one marked excluded had too little data and is not part of the overall.",
                 overall = weeklyScore.Overall,
-                components = weeklyScore.Components.Select(c => new { c.Label, c.Percent, c.Status, c.Note }),
+                quality = weeklyScore.Quality,
+                consistency = weeklyScore.Consistency,
+                completenessPercent = weeklyScore.Completeness,
+                rulesVersion = weeklyScore.RulesVersion,
+                components = weeklyScore.Components.Select(c => new { c.Label, c.Percent, c.Status, c.Note, c.LowConfidence, c.Excluded }),
             },
             relevantFoodsFromDatabase = candidateFoods.Select(f => new
             {
@@ -228,18 +234,10 @@ public class AiContextBuilder : IAiContextBuilder
             .ToList();
     }
 
-    // Also tries the singular ("Eggs" -> "Egg"), since food names like
-    // "Egg, whole, raw" wouldn't contain the plural the user picked.
-    private static bool MentionsAllergen(Food food, string allergy)
-    {
-        var terms = new[] { allergy, allergy.EndsWith('s') ? allergy[..^1] : allergy }
-            .Where(t => t.Length >= 3)
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-
-        return terms.Any(t =>
-            food.Name.Contains(t, StringComparison.OrdinalIgnoreCase) ||
-            (food.Allergens != null && food.Allergens.Contains(t, StringComparison.OrdinalIgnoreCase)));
-    }
+    // Uses the same synonym groups as packaged-food allergy checks ("Eggs" also finds "albumin",
+    // "Dairy" also finds "whey" or "ghee") over the name, allergen tags and ingredient list.
+    private static bool MentionsAllergen(Food food, string allergy) =>
+        AllergenMatcher.Mentions(allergy, food.Name, food.Allergens, food.IngredientsText);
 
     private async Task<List<Food>> FindRelevantFoodsAsync(Guid userId, string question)
     {
