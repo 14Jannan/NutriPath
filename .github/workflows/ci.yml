@@ -188,6 +188,8 @@ jobs:
       - name: Apply migrations
         run: |
           dotnet tool install --global dotnet-ef --version 10.0.12
+          # dotnet-ef builds without restoring; a fresh runner has no obj/project.assets.json yet.
+          dotnet restore backend/NutriPath.Api
           dotnet ef database update --project backend/NutriPath.Api
 
       - name: Create the first administrator
