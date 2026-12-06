@@ -7,6 +7,7 @@ import { api, qs } from '@/api/client';
 import { Card, EmptyState, ErrorState, Field, Input, LoadingState, PageHeader } from '@/components/ui';
 import { StatCard } from '@/components/data';
 import { formatDate, languageName, number, percent } from '@/lib/utils';
+import TokenBudgetSection from './TokenBudgetSection';
 
 interface Usage {
   from: string; to: string;
@@ -98,6 +99,7 @@ export default function UsagePage() {
           </div>
         )
       )}
+      <div className="mt-6"><TokenBudgetSection from={from} to={to} /></div>
     </>
   );
 }
