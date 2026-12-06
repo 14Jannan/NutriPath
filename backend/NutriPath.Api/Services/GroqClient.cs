@@ -23,22 +23,25 @@ public class GroqClient : IGroqClient
     }
 
     public Task<GroqReply> AskAsync(string systemPrompt, string userMessage, IReadOnlyList<GroqMessage>? history = null) =>
-        AskCoreAsync(systemPrompt, userMessage, history, false);
+        AskAsync(new GroqCall(systemPrompt, userMessage, history ?? [], false));
 
     public Task<GroqReply> AskJsonAsync(string systemPrompt, string userMessage, IReadOnlyList<GroqMessage> history) =>
-        AskCoreAsync(systemPrompt, userMessage, history, true);
+        AskAsync(new GroqCall(systemPrompt, userMessage, history, true));
 
-    private async Task<GroqReply> AskCoreAsync(string systemPrompt, string userMessage,
-        IReadOnlyList<GroqMessage>? history, bool json)
+    /// <summary>Test seam: replaces Task.Delay between rate-limit retries.</summary>
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = Task.Delay;
+
+    public async Task<GroqReply> AskAsync(GroqCall call, CancellationToken cancellationToken = default)
     {
-        var messages = new List<GroqMessage> { new() { Role = "system", Content = systemPrompt } };
-        messages.AddRange(history ?? Array.Empty<GroqMessage>());
-        messages.Add(new GroqMessage { Role = "user", Content = userMessage });
+        var messages = new List<GroqMessage> { new() { Role = "system", Content = call.SystemPrompt } };
+        messages.AddRange(call.History);
+        messages.Add(new GroqMessage { Role = "user", Content = call.UserMessage });
 
         var request = new GroqChatRequest
         {
             Model = _settings.Model, Messages = messages,
-            ResponseFormat = json ? new GroqResponseFormat("json_object") : null,
+            ResponseFormat = call.Json ? new GroqResponseFormat("json_object") : null,
+            MaxCompletionTokens = call.MaxCompletionTokens is { } max ? Math.Clamp(max, 64, 32_768) : null,
         };
 
         // The key is resolved per request, so a key replaced in the admin portal applies at once.
@@ -46,26 +49,47 @@ public class GroqClient : IGroqClient
             ? _settings.ApiKey
             : await _credentials.GetActiveCredentialAsync(Admin.ExternalProviders.Groq, CancellationToken.None);
 
-        // Relative path, no leading slash — a leading "/" would replace
-        // BaseAddress's "/openai/v1/" path instead of appending to it.
-        using var message = new HttpRequestMessage(HttpMethod.Post, "chat/completions") { Content = JsonContent.Create(request) };
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey ?? "");
-        using var response = await _httpClient.SendAsync(message);
-        if (!response.IsSuccessStatusCode)
-            _logger.LogWarning("Groq chat completion returned HTTP {StatusCode}.", (int)response.StatusCode);
+        var attempts = Math.Clamp(_settings.MaxAttempts, 1, 4);
+        var maxDelay = TimeSpan.FromSeconds(Math.Clamp(_settings.MaxRetryDelaySeconds, 0, 30));
+        for (var attempt = 1; ; attempt++)
+        {
+            // Relative path, no leading slash — a leading "/" would replace
+            // BaseAddress's "/openai/v1/" path instead of appending to it.
+            using var message = new HttpRequestMessage(HttpMethod.Post, "chat/completions") { Content = JsonContent.Create(request) };
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey ?? "");
+            using var response = await _httpClient.SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                _logger.LogWarning("Groq chat completion returned HTTP {StatusCode} on attempt {Attempt}.", (int)response.StatusCode, attempt);
 
-        // Fail fast on a bad key or rate limit, rather than crashing
-        // confusingly later when the parsed result turns out to be null.
-        response.EnsureSuccessStatusCode();
+            // Rate limited: wait for Groq's hint (or a short backoff) and retry, a bounded number of
+            // times. A hint longer than the allowed wait means a long quota window: give up now.
+            if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            {
+                var hint = response.Headers.RetryAfter?.Delta;
+                var wait = hint ?? Llm.GeminiClient.Backoff(attempt, maxDelay);
+                if (attempt >= attempts || wait > maxDelay) throw new Llm.LlmRateLimitedException(hint);
+                await Delay(wait, cancellationToken);
+                continue;
+            }
 
-        var result = await response.Content.ReadFromJsonAsync<GroqChatResponse>();
-        var text = result?.Choices.FirstOrDefault()?.Message.Content
-            ?? "I couldn't generate a response right now.";
+            // Fail fast on a bad key or outage, rather than crashing
+            // confusingly later when the parsed result turns out to be null.
+            response.EnsureSuccessStatusCode();
 
-        // If Groq ever omits usage, estimate ~4 characters per token so the
-        // limit still applies.
-        var tokens = result?.Usage?.TotalTokens
-            ?? (messages.Sum(m => m.Content.Length) + text.Length) / 4;
-        return new GroqReply(text, tokens, result?.Usage?.PromptTokens, result?.Usage?.CompletionTokens);
+            var result = await response.Content.ReadFromJsonAsync<GroqChatResponse>(cancellationToken);
+            var choice = result?.Choices.FirstOrDefault();
+            var text = choice?.Message.Content ?? "I couldn't generate a response right now.";
+            var truncated = choice?.FinishReason == "length";
+            if (truncated)
+                _logger.LogWarning("Groq reply hit the output token limit ({OutputTokens} tokens, {ReasoningTokens} reasoning).",
+                    result?.Usage?.CompletionTokens, result?.Usage?.CompletionDetails?.ReasoningTokens);
+
+            // If Groq ever omits usage, estimate ~4 characters per token so the
+            // limit still applies.
+            var tokens = result?.Usage?.TotalTokens
+                ?? (messages.Sum(m => m.Content.Length) + text.Length) / 4;
+            return new GroqReply(text, tokens, result?.Usage?.PromptTokens, result?.Usage?.CompletionTokens,
+                result?.Usage?.CompletionDetails?.ReasoningTokens, truncated);
+        }
     }
 }

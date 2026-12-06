@@ -159,7 +159,8 @@ public class AiToolTests
 
         Assert.Equal("1.5 servings of **Chicken rice** is **630 kcal** (420 kcal per serving).", reply.Answer);
         Assert.Contains("\"toolResults\"", llm.Requests[0].UserMessage);
-        Assert.Contains("12) \"toolResults\"", llm.Requests[0].SystemPrompt);
+        // The tool-results rule is a prompt module: sent with tool results, and numbered after the core rules.
+        Assert.Matches(@"\d+\) ""toolResults"" holds", llm.Requests[0].SystemPrompt);
     }
 
     [Fact]

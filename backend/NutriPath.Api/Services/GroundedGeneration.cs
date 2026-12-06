@@ -23,19 +23,30 @@ public static class GroundedGeneration
         GroundedNutritionAnswer.CitationProblem, GroundedNutritionAnswer.FormatProblem,
     ];
 
+    /// <param name="ledger">When given, every call is recorded and the rewrite is skipped if the request's limits don't allow it.</param>
+    /// <param name="estimate">Counts a request's input tokens before it is sent (for the ledger).</param>
+    /// <param name="stage">Ledger label of the first call ("initial" or "failover").</param>
     public static async Task<Outcome> GenerateAsync(ILlmClient client, LlmRequest request, List<KnowledgeChunk> chunks,
-        string structuredContext, string language, bool allowCorrection = true, CancellationToken cancellationToken = default)
+        string structuredContext, string language, bool allowCorrection = true, CancellationToken cancellationToken = default,
+        Llm.Tokens.TokenLedger? ledger = null, Func<LlmRequest, int>? estimate = null, string stage = "initial")
     {
         var reply = await client.GenerateAsync(request, cancellationToken);
+        ledger?.Record(stage, reply, estimate?.Invoke(request) ?? 0);
         var answer = GroundedNutritionAnswer.Parse(reply.Text, chunks, structuredContext, language);
         if (!allowCorrection || answer.Problem is not { } problem || !Correctable.Contains(problem))
             return new(reply, answer, false, answer.Problem, reply.TotalTokens, reply.InputTokens, reply.OutputTokens);
 
+        var rewrite = request with { UserMessage = request.UserMessage + Feedback(answer, language, reply.Text, reply.Truncated) };
+        var rewriteInput = estimate?.Invoke(rewrite) ?? 0;
+        // A rewrite is one more paid call: only when the request's cumulative limits allow it.
+        if (ledger is not null && !ledger.CanAfford(rewriteInput, request.MaxOutputTokens ?? 0, out _))
+            return new(reply, answer, false, problem, reply.TotalTokens, reply.InputTokens, reply.OutputTokens);
+
         LlmResponse second;
         try
         {
-            second = await client.GenerateAsync(request with { UserMessage = request.UserMessage + Feedback(answer, language, reply.Text) },
-                cancellationToken);
+            second = await client.GenerateAsync(rewrite, cancellationToken);
+            ledger?.Record("correction", second, rewriteInput);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -48,8 +59,11 @@ public static class GroundedGeneration
     }
 
     /// <summary>What was wrong, in plain terms the model can act on. Never includes the user's data again.</summary>
-    public static string Feedback(GroundedNutritionAnswer rejected, string language, string previousReply)
+    public static string Feedback(GroundedNutritionAnswer rejected, string language, string previousReply, bool truncated = false)
     {
+        if (truncated && rejected.Problem == GroundedNutritionAnswer.FormatProblem)
+            return "\n\nYOUR PREVIOUS REPLY WAS CUT OFF AT THE OUTPUT LIMIT, so its JSON was incomplete. " +
+                   "Reply again with a shorter answer (well under 120 words) as one complete JSON object.";
         var reason = rejected.Problem switch
         {
             GroundedNutritionAnswer.QuantityProblem =>

@@ -18,8 +18,12 @@ public sealed class HybridKnowledgeRetrieval(
     public Task<List<KnowledgeChunk>> SearchAsync(string query) =>
         SearchWithModeAsync(query, configuration["Knowledge:RetrievalMode"] ?? "semantic");
 
+    public Task<List<KnowledgeChunk>> SearchCandidatesAsync(string query, int maxCandidates) =>
+        SearchWithModeAsync(query, configuration["Knowledge:RetrievalMode"] ?? "semantic", evaluationTopK: Math.Clamp(maxCandidates, 1, 12),
+            maxCharacters: 16000);
+
     public async Task<List<KnowledgeChunk>> SearchWithModeAsync(string query, string mode, bool strict = false,
-        int? evaluationTopK = null)
+        int? evaluationTopK = null, int? maxCharacters = null)
     {
         var topK = Math.Clamp(evaluationTopK ?? configuration.GetValue("Knowledge:TopK", 3), 1, 12);
         var count = Math.Clamp(configuration.GetValue("Knowledge:CandidateCount", 12), topK, 50);
@@ -60,7 +64,7 @@ public sealed class HybridKnowledgeRetrieval(
         var candidates = await db.KnowledgeChunks.AsNoTracking().Include(c => c.Document)
             .Where(c => ranked.Contains(c.Id) && c.Document != null && c.Document.Approved && c.Document.Language == "en")
             .ToDictionaryAsync(c => c.Id);
-        var maximum = Math.Clamp(configuration.GetValue("Knowledge:MaxContextCharacters", 4500), 500, 16000);
+        var maximum = Math.Clamp(maxCharacters ?? configuration.GetValue("Knowledge:MaxContextCharacters", 4500), 500, 16000);
         var selected = new List<KnowledgeChunk>();
         foreach (var id in ranked)
         {

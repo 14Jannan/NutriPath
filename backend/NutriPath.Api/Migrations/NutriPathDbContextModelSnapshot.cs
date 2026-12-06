@@ -300,13 +300,35 @@ namespace NutriPath.Api.Migrations
                     b.Property<DateTime>("AtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("BudgetActions")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)");
+
+                    b.Property<bool>("BudgetOverflow")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("BudgetTokens")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Citations")
                         .HasColumnType("integer");
 
                     b.Property<int>("ConfigVersion")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("EstimatedInputTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ExtraTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("HistoryTokens")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("HttpStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("InputBudgetTokens")
                         .HasColumnType("integer");
 
                     b.Property<int?>("InputTokens")
@@ -314,6 +336,9 @@ namespace NutriPath.Api.Migrations
 
                     b.Property<bool>("InsufficientEvidence")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("KnowledgeTokens")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Language")
                         .IsRequired()
@@ -328,6 +353,9 @@ namespace NutriPath.Api.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)");
 
+                    b.Property<int>("ModelCalls")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Outcome")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -341,13 +369,32 @@ namespace NutriPath.Api.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int?>("QuestionTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("ReasoningTokens")
+                        .HasColumnType("integer");
+
                     b.Property<int>("RetrievalMs")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("StructuredTokens")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SystemPromptTokens")
                         .HasColumnType("integer");
 
                     b.Property<string>("Task")
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
+
+                    b.Property<string>("TokenCounting")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<int?>("ToolTokens")
+                        .HasColumnType("integer");
 
                     b.Property<int>("TotalTokens")
                         .HasColumnType("integer");

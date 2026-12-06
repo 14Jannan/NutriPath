@@ -18,9 +18,9 @@ public sealed class GroqLlmClient(IGroqClient groq, string model) : ILlmClient
             .ToList();
         // Groq's JSON mode takes no schema; the prompt states the shape and the
         // backend validates every reply either way.
-        var reply = request.JsonSchema is null
-            ? await groq.AskAsync(request.SystemPrompt, request.UserMessage, history)
-            : await groq.AskJsonAsync(request.SystemPrompt, request.UserMessage, history);
-        return new LlmResponse(reply.Text, reply.TotalTokens, Provider, Model, reply.InputTokens, reply.OutputTokens);
+        var reply = await groq.AskAsync(new GroqCall(request.SystemPrompt, request.UserMessage, history,
+            request.JsonSchema is not null, request.MaxOutputTokens), cancellationToken);
+        return new LlmResponse(reply.Text, reply.TotalTokens, Provider, Model, reply.InputTokens, reply.OutputTokens,
+            reply.ReasoningTokens, reply.Truncated);
     }
 }

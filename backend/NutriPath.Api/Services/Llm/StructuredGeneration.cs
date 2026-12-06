@@ -114,6 +114,8 @@ public sealed record StructuredResult(
     int TotalTokens)
 {
     public bool Succeeded => Value is not null;
+    /// <summary>The reply hit the output token limit (incomplete JSON).</summary>
+    public bool Truncated { get; init; }
 }
 
 /// <summary>
@@ -124,32 +126,49 @@ public sealed record StructuredResult(
 /// </summary>
 public static class StructuredGeneration
 {
+    /// <param name="maxOutputTokens">The output reserve from the task's token budget (null: provider default).</param>
+    /// <param name="ledger">Records each call; the rewrite is skipped when the request's limits don't allow it.</param>
+    /// <param name="estimate">Counts a request's input tokens before sending (for the ledger).</param>
     public static async Task<StructuredResult> GenerateAsync(
         ILlmClient client, PromptTemplate template, string userMessage, string languageCode,
-        Func<JsonObject, IEnumerable<string>>? businessRules = null, CancellationToken cancellationToken = default)
+        Func<JsonObject, IEnumerable<string>>? businessRules = null, CancellationToken cancellationToken = default,
+        int? maxOutputTokens = null, Tokens.TokenLedger? ledger = null, Func<LlmRequest, int>? estimate = null, string stage = "initial")
     {
         if (template.Schema is null) throw new InvalidOperationException($"{template.Key} has no output schema.");
         var capabilities = ModelCapabilityRegistry.For(client);
-        var request = template.Request(languageCode, capabilities, userMessage);
+        var request = template.Request(languageCode, capabilities, userMessage) with { MaxOutputTokens = maxOutputTokens };
 
         var first = await client.GenerateAsync(request, cancellationToken);
+        ledger?.Record(stage, first, estimate?.Invoke(request) ?? 0);
         var (value, errors) = Check(first.Text, template.Schema, businessRules);
         if (value is not null)
             return new(value, [], template.Key, first.Provider, first.Model, false, first.TotalTokens);
+        // A reply cut off at the output limit is incomplete, not merely malformed: say so, so the
+        // caller can split the input instead of asking for the same long reply again.
+        if (first.Truncated)
+            return new(null, [TruncatedError], template.Key, first.Provider, first.Model, false, first.TotalTokens) { Truncated = true };
+
+        var rewrite = request with { UserMessage = userMessage + Feedback(errors) };
+        var rewriteInput = estimate?.Invoke(rewrite) ?? 0;
+        if (ledger is not null && !ledger.CanAfford(rewriteInput, maxOutputTokens ?? 0, out _))
+            return new(null, errors, template.Key, first.Provider, first.Model, false, first.TotalTokens);
 
         LlmResponse second;
         try
         {
-            second = await client.GenerateAsync(request with { UserMessage = userMessage + Feedback(errors) }, cancellationToken);
+            second = await client.GenerateAsync(rewrite, cancellationToken);
+            ledger?.Record("correction", second, rewriteInput);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
             return new(null, errors, template.Key, first.Provider, first.Model, false, first.TotalTokens);
         }
         var (fixedValue, fixedErrors) = Check(second.Text, template.Schema, businessRules);
-        return new(fixedValue, fixedErrors, template.Key, second.Provider, second.Model, fixedValue is not null,
-            first.TotalTokens + second.TotalTokens);
+        return new(fixedValue, second.Truncated && fixedValue is null ? [TruncatedError] : fixedErrors, template.Key, second.Provider, second.Model,
+            fixedValue is not null, first.TotalTokens + second.TotalTokens) { Truncated = second.Truncated && fixedValue is null };
     }
+
+    public const string TruncatedError = "The reply was cut off at the output token limit, so its JSON is incomplete.";
 
     /// <summary>Parses (tolerating a markdown fence or text around the object) and validates.</summary>
     public static (JsonObject? Value, List<string> Errors) Check(

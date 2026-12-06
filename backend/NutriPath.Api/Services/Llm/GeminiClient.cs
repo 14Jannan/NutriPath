@@ -131,7 +131,9 @@ public sealed class GeminiClient : ILlmClient
             generationConfig = new
             {
                 temperature = settings.Temperature,
-                maxOutputTokens = Math.Clamp(settings.MaxOutputTokens, 64, 8192),
+                // The task's budget reserves its output; an administrator's larger setting still wins,
+                // because thinking shares this limit and a cut-off reply is worse than a longer one.
+                maxOutputTokens = Math.Clamp(Math.Max(request.MaxOutputTokens ?? 0, settings.MaxOutputTokens), 64, 8192),
                 responseMimeType = request.JsonSchema is null ? null : "application/json",
                 responseJsonSchema = request.JsonSchema,
                 thinkingConfig = string.IsNullOrWhiteSpace(settings.ThinkingLevel)
@@ -164,9 +166,13 @@ public sealed class GeminiClient : ILlmClient
             _logger.LogWarning("Gemini blocked the prompt ({BlockReason}).", block);
             text = "";
         }
-        var tokens = result?.UsageMetadata?.TotalTokenCount ?? (promptChars + text.Length) / 4;
+        var usage = result?.UsageMetadata;
+        var tokens = usage?.TotalTokenCount ?? (promptChars + text.Length) / 4;
+        // Thinking is billed as output, so output includes it; it is also reported on its own.
+        int? output = usage?.CandidatesTokenCount is null && usage?.ThoughtsTokenCount is null
+            ? null : (usage?.CandidatesTokenCount ?? 0) + (usage?.ThoughtsTokenCount ?? 0);
         return new LlmResponse(text, tokens, Provider, result?.ModelVersion ?? Model,
-            result?.UsageMetadata?.PromptTokenCount, result?.UsageMetadata?.CandidatesTokenCount);
+            usage?.PromptTokenCount, output, usage?.ThoughtsTokenCount, Truncated: candidate?.FinishReason == "MAX_TOKENS");
     }
 
     public static TimeSpan Backoff(int attempt, TimeSpan max)

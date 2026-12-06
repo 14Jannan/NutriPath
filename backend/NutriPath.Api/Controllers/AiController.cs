@@ -41,7 +41,7 @@ public class AiController : ControllerBase
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Chat([FromBody] ChatRequest request, [FromServices] ChatRequestGate gate,
         [FromServices] Data.NutriPathDbContext db, [FromServices] Microsoft.Extensions.Options.IOptionsSnapshot<Models.AiSettings> ai,
-        [FromServices] Services.Admin.PlatformSettingsStore platform)
+        [FromServices] Services.Admin.PlatformSettingsStore platform, [FromServices] Services.Llm.Tokens.AiQuotaService quota)
     {
         // Emergency stop from the admin portal (Feature flags).
         if (!platform.IsEnabled(Services.Admin.FeatureFlags.Assistant))
@@ -84,6 +84,11 @@ public class AiController : ControllerBase
         if (turn is null)
             return Conflict(new { message = "A reply is already being generated. Please wait for it." });
 
+        // Concurrency, per-minute, daily and spending limits; tokens are reserved while the request runs.
+        var (lease, refusal) = await quota.TryAdmitAsync(CurrentUserId, HttpContext.RequestAborted);
+        if (refusal is not null) return Refused(refusal);
+        using var admitted = lease;
+
         try
         {
             var response = await _aiService.ChatAsync(CurrentUserId, request.Question, clock, request.ConversationId,
@@ -100,6 +105,22 @@ public class AiController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
                 new { message = "The assistant isn't available for your account right now.", code = "provider_not_permitted" });
         }
+        catch (Services.Llm.Tokens.TokenBudgetExceededException)
+        {
+            // Nothing optional was left to remove: ask for a narrower question instead of truncating it.
+            await RecordFailureAsync(db, "BudgetExceeded", null);
+            return UnprocessableEntity(new
+            {
+                message = "That question needs more context than I can handle at once. Try asking about one thing at a time.",
+                code = "context_too_large",
+            });
+        }
+        catch (Services.Llm.Tokens.ProviderQuotaExceededException)
+        {
+            await RecordFailureAsync(db, "QuotaExceeded", null);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "The assistant has reached its usage limit for now. Please try again later.", code = "provider_quota" });
+        }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
             await RecordFailureAsync(db, ex is Services.Llm.LlmRateLimitedException ? "RateLimited" : "ProviderError",
@@ -110,6 +131,13 @@ public class AiController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
                 new { message = "The assistant is temporarily unavailable. Please try again." });
         }
+    }
+
+    private ObjectResult Refused(Services.Llm.Tokens.QuotaRefusal refusal)
+    {
+        if (refusal.RetryAfter is { } wait && wait > TimeSpan.Zero)
+            Response.Headers.RetryAfter = ((int)Math.Ceiling(Math.Min(wait.TotalSeconds, 86400))).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return StatusCode(refusal.StatusCode, new { message = refusal.Message, code = refusal.Code });
     }
 
     /// <summary>How much of the user's assistant allowance is used, and when it resets if locked.</summary>

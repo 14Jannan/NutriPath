@@ -29,8 +29,12 @@ public sealed partial class RecipeExtractionService(
     ILlmProviderSelector providers,
     ILanguageResolver languages,
     IFoodSearchService foods,
-    Admin.RuntimeSettingsStore? runtime = null)
+    Admin.RuntimeSettingsStore? runtime = null,
+    Llm.Tokens.TokenBudgetManager? budgets = null,
+    Llm.Tokens.AiQuotaService? quota = null)
 {
+    private readonly Llm.Tokens.TokenBudgetManager _budgets = budgets ?? new Llm.Tokens.TokenBudgetManager(new Llm.Tokens.TokenBudgetSettings());
+
     public const int MaxTextLength = 4000;
     public const int MaxAnswersLength = 2000;
     private const int CandidatesPerIngredient = 3;
@@ -47,35 +51,200 @@ public sealed partial class RecipeExtractionService(
         var language = languages.Resolve(text, request.Language, preferred).Code;
 
         var template = PromptLibrary.Get(PromptLibrary.RecipeExtraction);
-        var message = UserMessage(text, answers);
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
 
-        // Provider chosen with the privacy guard; on an outage, retried once on the permitted fallback.
+        // Provider chosen with the privacy guard (and NutriPath's own provider limits); on an outage,
+        // retried once on the permitted fallback.
         var llm = await providers.SelectAsync(userId, ct);
-        StructuredResult result;
+        if (quota is not null && !await quota.ProviderWithinQuotaAsync(llm.Provider, ct))
+            llm = await providers.SelectFallbackAsync(userId, llm.Provider, ct) is { } other && await quota.ProviderWithinQuotaAsync(other.Provider, ct)
+                ? other : throw new Llm.Tokens.ProviderQuotaExceededException(llm.Provider);
+
+        var ledger = new Llm.Tokens.TokenLedger(_budgets.Settings.Request);
+        Extraction extraction;
         try
         {
-            result = await StructuredGeneration.GenerateAsync(llm, template, message, language, Rules, ct);
+            extraction = await ExtractWithAsync(llm, template, text, answers, language, ledger, "initial", ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
             var fallback = await providers.SelectFallbackAsync(userId, llm.Provider, ct);
             if (fallback is null) throw;
-            result = await StructuredGeneration.GenerateAsync(fallback, template, message, language, Rules, ct);
+            extraction = await ExtractWithAsync(fallback, template, text, answers, language, ledger, "failover", ct);
         }
+        var result = extraction.Result;
 
         // Tokens and operational metadata only: no recipe text is stored.
-        db.AiUsageRecords.Add(new AiUsageRecord { UserId = userId, Tokens = result.TotalTokens });
+        var total = Math.Max(ledger.TotalTokens, result.TotalTokens);
+        db.AiUsageRecords.Add(new AiUsageRecord { UserId = userId, Tokens = total });
         db.AiRequestMetrics.Add(new Models.Admin.AiRequestMetric
         {
             UserId = userId, Provider = result.Provider ?? llm.Provider, Model = Trim(result.Model ?? llm.Model, 60), Language = language,
-            TotalTokens = result.TotalTokens, LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            TotalTokens = total, InputTokens = ledger.Entries.Any(e => e.InputTokens is not null) ? ledger.InputTokens : null,
+            OutputTokens = ledger.Entries.Any(e => e.OutputTokens is not null) ? ledger.OutputTokens : null,
+            LatencyMs = (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             Outcome = "Success", ValidationPassed = result.Succeeded, ConfigVersion = runtime?.Ai.Version ?? 0, Task = template.Key,
+            EstimatedInputTokens = ledger.EstimatedInputTokens, ReasoningTokens = ledger.ReasoningTokens,
+            TokenCounting = extraction.Exact ? "o200k" : "estimate",
+            BudgetTokens = extraction.Budget.Effective, InputBudgetTokens = extraction.Budget.InputAvailable,
+            ExtraTokens = ledger.ExtraTokens, ModelCalls = Math.Max(1, ledger.Entries.Count),
+            BudgetOverflow = extraction.Stages > 1,
+            BudgetActions = extraction.Stages > 1 ? $"read the recipe in {extraction.Stages} parts to fit the budget" : null,
         });
         await db.SaveChangesAsync(ct);
 
         if (!result.Succeeded) throw new RecipeExtractionFailedException(result.Errors);
         return await DraftAsync(userId, result.Value!, text + "\n" + answers, language, template.Key, result.Provider ?? llm.Provider, ct);
+    }
+
+    private sealed record Extraction(StructuredResult Result, Llm.Tokens.TokenBudget Budget, bool Exact, int Stages);
+
+    /// <summary>
+    /// One model's extraction within the recipe-extraction budget. The whole text is sent when it
+    /// fits; otherwise, or when the reply was cut off at the output limit, the text is read in
+    /// line-aligned parts and the parts' ingredients are merged in order. Every part must succeed:
+    /// a recipe is never returned with some of its ingredients silently missing.
+    /// </summary>
+    private async Task<Extraction> ExtractWithAsync(ILlmClient llm, PromptTemplate template, string text, string? answers,
+        string language, Llm.Tokens.TokenLedger ledger, string stage, CancellationToken ct)
+    {
+        var capabilities = ModelCapabilityRegistry.For(llm);
+        var budget = _budgets.Plan(Llm.Tokens.AiTasks.RecipeExtraction, capabilities);
+        var counter = _budgets.CounterFor(capabilities);
+        int Estimate(LlmRequest r) => _budgets.CountRequest(r, counter);
+        bool Fits(string message) => Estimate(template.Request(language, capabilities, message) with { MaxOutputTokens = budget.OutputReserve })
+                                     - _budgets.Settings.RequestOverheadTokens <= budget.InputAvailable;
+
+        var whole = UserMessage(text, answers);
+        var maxLines = MaxLinesPerStage;
+        if (Fits(whole) && Lines(text).Count <= MaxLinesPerStage)
+        {
+            var single = await StructuredGeneration.GenerateAsync(llm, template, whole, language, Rules, ct,
+                budget.OutputReserve, ledger, Estimate, stage);
+            if (!single.Truncated) return new(single, budget, counter.Exact, 1);
+            // The reply didn't fit the output reserve: read it in at least two parts.
+            maxLines = Math.Max(1, (Lines(text).Count + 1) / 2);
+        }
+
+        var parts = Split(text, part => Fits(StageMessage(part, 1, 9, answers)), maxLines);
+        if (parts.Count > Math.Max(1, _budgets.Settings.Request.MaxModelCalls - ledger.Entries.Count))
+            throw new Llm.Tokens.TokenBudgetExceededException(Llm.Tokens.AiTasks.RecipeExtraction, Estimate(template.Request(language, capabilities, whole)),
+                budget.InputAvailable, $"the recipe needs {parts.Count} parts, more than one request may use");
+
+        var results = new List<StructuredResult>();
+        for (var i = 0; i < parts.Count; i++)
+        {
+            ledger.EnsureCanAfford(Estimate(template.Request(language, capabilities, StageMessage(parts[i], i + 1, parts.Count, answers))), budget.OutputReserve);
+            var part = await StructuredGeneration.GenerateAsync(llm, template, StageMessage(parts[i], i + 1, parts.Count, answers), language,
+                StageRules, ct, budget.OutputReserve, ledger, Estimate, i == 0 && stage == "initial" ? "initial" : $"{stage}-part-{i + 1}");
+            if (!part.Succeeded)
+                return new(part with { Errors = part.Errors.Select(e => $"Part {i + 1} of {parts.Count}: {e}").ToList() }, budget, counter.Exact, parts.Count);
+            results.Add(part);
+        }
+        return new(Merge(results, template.Key), budget, counter.Exact, parts.Count);
+    }
+
+    /// <summary>Most lines read in one call, so the reply's ingredient list stays well inside the output reserve.</summary>
+    public const int MaxLinesPerStage = 25;
+
+    public static List<string> Lines(string text) =>
+        text.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Trim().Length > 0).ToList();
+
+    /// <summary>
+    /// Splits the recipe at line boundaries into parts that each fit. A line that is too long on its
+    /// own is split at sentence ends, then at ", " — never inside a quantity like "1,5".
+    /// </summary>
+    public static List<string> Split(string text, Func<string, bool> fits, int maxLines = MaxLinesPerStage)
+    {
+        var pieces = new List<string>();
+        foreach (var line in Lines(text))
+        {
+            if (fits(line)) { pieces.Add(line); continue; }
+            var sentences = SentenceSplit().Split(line).Where(x => x.Trim().Length > 0).ToList();
+            foreach (var sentence in sentences)
+            {
+                if (fits(sentence)) { pieces.Add(sentence.Trim()); continue; }
+                foreach (var clause in sentence.Split(", ").Where(x => x.Trim().Length > 0))
+                {
+                    if (!fits(clause))
+                        throw new Llm.Tokens.TokenBudgetExceededException(Llm.Tokens.AiTasks.RecipeExtraction, 0, 0,
+                            "one part of the recipe is too long to read on its own");
+                    pieces.Add(clause.Trim());
+                }
+            }
+        }
+
+        var parts = new List<string>();
+        var current = new List<string>();
+        foreach (var piece in pieces)
+        {
+            var trial = string.Join("\n", current.Append(piece));
+            if (current.Count > 0 && (!fits(trial) || current.Count >= maxLines))
+            {
+                parts.Add(string.Join("\n", current));
+                current.Clear();
+            }
+            current.Add(piece);
+        }
+        if (current.Count > 0) parts.Add(string.Join("\n", current));
+        return parts;
+    }
+
+    [GeneratedRegex(@"(?<=[.;!?।])\s+")]
+    private static partial Regex SentenceSplit();
+
+    public static string StageMessage(string part, int index, int count, string? answers) =>
+        $"THIS IS PART {index} OF {count} OF ONE RECIPE. Extract only the ingredients written in this part, in order. " +
+        "If this part has no ingredients (for example only cooking steps), return status \"ok\" with an empty ingredients list. " +
+        "Report servings, the finished weight or the recipe name only if this part states them.\n\n" + UserMessage(part, answers);
+
+    /// <summary>The usual consistency rules, except that a part may list no ingredients.</summary>
+    internal static IEnumerable<string> StageRules(JsonObject reply) =>
+        Rules(reply).Where(r => !r.StartsWith("No ingredients were listed", StringComparison.Ordinal));
+
+    /// <summary>Joins the parts' replies in order: every ingredient is kept, clarification indexes are shifted.</summary>
+    public static StructuredResult Merge(IReadOnlyList<StructuredResult> parts, string templateKey)
+    {
+        var ingredients = new JsonArray();
+        var clarifications = new JsonArray();
+        var notes = new List<string>();
+        JsonNode? servings = null, cooked = null, name = null;
+        var statuses = new List<string>();
+        foreach (var part in parts)
+        {
+            var reply = part.Value!;
+            var offset = ingredients.Count;
+            statuses.Add(reply["status"]!.GetValue<string>());
+            foreach (var item in reply["ingredients"]!.AsArray()) ingredients.Add(item!.DeepClone());
+            foreach (var c in reply["clarifications"]!.AsArray())
+            {
+                var copy = c!.DeepClone().AsObject();
+                if (copy["ingredientIndex"] is JsonValue index) copy["ingredientIndex"] = index.GetValue<int>() + offset;
+                else if (clarifications.Any(x => x!["ingredientIndex"] is null && x["question"]!.GetValue<string>() == copy["question"]!.GetValue<string>())) continue;
+                clarifications.Add(copy);
+            }
+            notes.AddRange(reply["notes"]!.AsArray().Select(n => n!.GetValue<string>()));
+            servings ??= reply["servings"]?.DeepClone();
+            cooked ??= reply["finalCookedWeightGrams"]?.DeepClone();
+            name ??= reply["recipeName"]?.DeepClone();
+        }
+        var status = statuses.All(x => x == "not_a_recipe") ? "not_a_recipe"
+            : statuses.Any(x => x == "needs_clarification") || servings is null ? "needs_clarification" : "ok";
+        if (ingredients.Count > Nutrition.RecipeCalculator.MaxIngredients)
+            return new(null, [$"The recipe has {ingredients.Count} ingredients; at most {Nutrition.RecipeCalculator.MaxIngredients} are supported."],
+                templateKey, parts[^1].Provider, parts[^1].Model, false, parts.Sum(p => p.TotalTokens));
+        var merged = new JsonObject
+        {
+            ["status"] = status,
+            ["recipeName"] = name,
+            ["servings"] = servings,
+            ["finalCookedWeightGrams"] = cooked,
+            ["ingredients"] = ingredients,
+            // The backend asks for anything still missing itself, so extra questions beyond 10 add nothing.
+            ["clarifications"] = new JsonArray(clarifications.Take(10).Select(c => c!.DeepClone()).ToArray()),
+            ["notes"] = new JsonArray(notes.Distinct().Take(5).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
+        };
+        return new(merged, [], templateKey, parts[^1].Provider, parts[^1].Model, parts.Any(p => p.Corrected), parts.Sum(p => p.TotalTokens));
     }
 
     /// <summary>The user's words, fenced and labelled as data.</summary>

@@ -186,7 +186,24 @@ builder.Services.AddScoped<IAiService>(sp => new AiService(
     sp.GetRequiredService<NutriPathDbContext>(),
     sp.GetRequiredService<IMessageProtector>(),
     sp.GetRequiredService<NutriPath.Api.Services.Admin.RuntimeSettingsStore>(),
-    sp.GetRequiredService<NutriPath.Api.Services.Admin.PlatformSettingsStore>()));
+    sp.GetRequiredService<NutriPath.Api.Services.Admin.PlatformSettingsStore>(),
+    // Saved-recipe lookups were registered but never passed here, so they didn't run in production.
+    sp.GetRequiredService<NutriPath.Api.Services.Llm.AiToolbox>(),
+    sp.GetRequiredService<NutriPath.Api.Services.Llm.Tokens.TokenBudgetManager>(),
+    sp.GetRequiredService<NutriPath.Api.Services.Llm.Tokens.AiQuotaService>()));
+// Token budgets per AI task, and application-level quotas (docs/token-budgets.md).
+builder.Services.Configure<NutriPath.Api.Services.Llm.Tokens.TokenBudgetSettings>(builder.Configuration.GetSection("AI:TokenBudget"));
+builder.Services.AddSingleton(sp => new NutriPath.Api.Services.Llm.Tokens.TokenBudgetManager(
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<NutriPath.Api.Services.Llm.Tokens.TokenBudgetSettings>>()));
+builder.Services.Configure<NutriPath.Api.Services.Llm.Tokens.AiQuotaSettings>(builder.Configuration.GetSection("AI:Quotas"));
+builder.Services.AddSingleton(sp => new NutriPath.Api.Services.Llm.Tokens.AiInFlight(
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<NutriPath.Api.Services.Llm.Tokens.AiQuotaSettings>>()));
+builder.Services.AddScoped(sp => new NutriPath.Api.Services.Llm.Tokens.AiQuotaService(
+    sp.GetRequiredService<NutriPathDbContext>(),
+    sp.GetRequiredService<NutriPath.Api.Services.Llm.Tokens.AiInFlight>(),
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<NutriPath.Api.Services.Llm.Tokens.AiQuotaSettings>>(),
+    sp.GetRequiredService<IConfiguration>(),
+    sp.GetRequiredService<IAiUsageService>()));
 // Snapshot options: admin runtime settings apply on the next request without a restart.
 builder.Services.AddScoped<IAiUsageService>(sp => new AiUsageService(sp.GetRequiredService<NutriPathDbContext>(),
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsSnapshot<AiUsageSettings>>()));

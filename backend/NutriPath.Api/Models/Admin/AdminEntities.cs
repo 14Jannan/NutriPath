@@ -144,8 +144,33 @@ public sealed class AiRequestMetric
     public int Citations { get; set; }
     public bool InsufficientEvidence { get; set; }
     public int ConfigVersion { get; set; }
-    /// <summary>Which AI task: "chat" or a template key such as "recipe-extraction@1".</summary>
+    /// <summary>Which AI task: a chat task such as "general-rag", "direct", or a template key such as "recipe-extraction@1".</summary>
     [MaxLength(40)] public string Task { get; set; } = "chat";
+
+    // ---- Token budget (counts only; never prompt text). Null on rows recorded before budgets. ----
+    /// <summary>Input tokens counted before sending, summed over every model call of the request.</summary>
+    public int? EstimatedInputTokens { get; set; }
+    /// <summary>"o200k" (exact vocabulary) or "estimate" (conservative estimate).</summary>
+    [MaxLength(12)] public string? TokenCounting { get; set; }
+    /// <summary>Reasoning or thinking tokens, when the provider reports them (part of OutputTokens).</summary>
+    public int? ReasoningTokens { get; set; }
+    /// <summary>The first call's effective budget and its input part.</summary>
+    public int? BudgetTokens { get; set; }
+    public int? InputBudgetTokens { get; set; }
+    /// <summary>Counted input of the first call, by part.</summary>
+    public int? SystemPromptTokens { get; set; }
+    public int? QuestionTokens { get; set; }
+    public int? StructuredTokens { get; set; }
+    public int? KnowledgeTokens { get; set; }
+    public int? HistoryTokens { get; set; }
+    public int? ToolTokens { get; set; }
+    /// <summary>Tokens spent beyond the first call: validation rewrite, failover, tool planning, extra stages.</summary>
+    public int? ExtraTokens { get; set; }
+    public int ModelCalls { get; set; } = 1;
+    /// <summary>True when optional content had to be removed to fit the budget.</summary>
+    public bool BudgetOverflow { get; set; }
+    /// <summary>What was removed to fit (fixed phrases, no user content).</summary>
+    [MaxLength(400)] public string? BudgetActions { get; set; }
 }
 
 /// <summary>Per-user override of the assistant token allowance.</summary>

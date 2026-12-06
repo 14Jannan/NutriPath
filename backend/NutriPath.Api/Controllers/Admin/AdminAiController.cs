@@ -187,21 +187,157 @@ public sealed class AdminAiController(NutriPathDbContext db, RuntimeSettingsServ
     /// </summary>
     [HttpGet("ai/capabilities")]
     [AdminPermission(Permissions.AiProvidersRead)]
-    public IActionResult Capabilities() => Ok(new
+    public async Task<IActionResult> Capabilities(CancellationToken ct)
     {
-        configured = new[]
+        var budgets = HttpContext.RequestServices.GetRequiredService<Services.Llm.Tokens.TokenBudgetManager>();
+        var quotas = HttpContext.RequestServices.GetRequiredService<IOptionsMonitor<Services.Llm.Tokens.AiQuotaSettings>>().CurrentValue;
+        var evaluations = HttpContext.RequestServices.GetRequiredService<Services.Llm.ModelEvaluationService>();
+
+        async Task<object> Describe(Services.Llm.ModelCapabilities c)
         {
-            Services.Llm.ModelCapabilityRegistry.Resolve(AiSettings.Gemini, gemini.Value.Model),
-            Services.Llm.ModelCapabilityRegistry.Resolve(AiSettings.Groq, groq.Value.Model),
-        },
-        registry = Services.Llm.ModelCapabilityRegistry.All,
-        embeddings = new
+            var report = await evaluations.CurrentAsync(c.Provider, c.ModelPrefix, ct);
+            decimal? Price(string part) => configuration.GetValue<decimal?>($"AI:Pricing:{c.Provider}:{part}PerMillion");
+            return new
+            {
+                c.Provider, model = c.ModelPrefix, c.StructuredOutput, c.ToolCalling, c.ContextTokens, c.MaxOutputTokens, c.Known, c.Notes,
+                tokenCounting = c.TokenCounting == Services.Llm.Tokens.TokenCountingStrategy.O200k ? "o200k vocabulary (exact)" : "conservative estimate",
+                reasoning = c.Reasoning, c.ReasoningReserveTokens,
+                // Recalculated from the capabilities whenever the model changes; no prompt is rewritten.
+                budgets = Services.Llm.Tokens.AiTasks.All.Select(task => budgets.Plan(task, c)).Select(b => new
+                {
+                    b.Task, b.Effective, b.OutputReserve, b.ReasoningReserve, b.SafetyBuffer, b.InputAvailable, b.LimitedBy,
+                }),
+                pricing = new { inputPerMillionUsd = Price("Input"), outputPerMillionUsd = Price("Output"), source = "AI:Pricing configuration" },
+                quota = quotas.Providers.TryGetValue(c.Provider, out var q) ? new { q.TokensPerDay, q.RequestsPerMinute } : null,
+                languageEvaluation = report is null
+                    ? (object)new { status = "not evaluated for the current recipe-extraction prompt" }
+                    : new
+                    {
+                        status = report.Recommended ? "passed" : "failed",
+                        report.RanAtUtc,
+                        byLanguage = report.Cases.GroupBy(x => x.Language).Select(g => new { language = g.Key, passed = g.Count(x => x.Passed), total = g.Count() }),
+                    },
+            };
+        }
+
+        var configured = new List<object>
         {
-            model = configuration["Knowledge:EmbeddingModel"] ?? Services.LocalEmbeddingService.DefaultModel,
-            enabled = !string.IsNullOrWhiteSpace(configuration["Knowledge:EmbeddingUrl"]),
-            note = "Embeddings use a separate local model and are unaffected by changing the chat model.",
-        },
-    });
+            await Describe(Services.Llm.ModelCapabilityRegistry.Resolve(AiSettings.Gemini, gemini.Value.Model)),
+            await Describe(Services.Llm.ModelCapabilityRegistry.Resolve(AiSettings.Groq, groq.Value.Model)),
+        };
+        return Ok(new
+        {
+            configured,
+            registry = Services.Llm.ModelCapabilityRegistry.All,
+            embeddings = new
+            {
+                model = configuration["Knowledge:EmbeddingModel"] ?? Services.LocalEmbeddingService.DefaultModel,
+                enabled = !string.IsNullOrWhiteSpace(configuration["Knowledge:EmbeddingUrl"]),
+                note = "Embeddings use a separate local model and are unaffected by changing the chat model.",
+            },
+        });
+    }
+
+    /// <summary>
+    /// Token use by task, provider and model; estimated (counted before sending) against
+    /// provider-reported input; budget overflow; and tokens spent on rewrites, failover and
+    /// planning. Counts only: no prompt or conversation text is stored or returned.
+    /// </summary>
+    [HttpGet("ai/token-usage")]
+    [AdminPermission(Permissions.AiUsageRead)]
+    public async Task<IActionResult> TokenUsage(DateTime? from, DateTime? to, CancellationToken ct)
+    {
+        var end = (to ?? DateTime.UtcNow.Date).ToUniversalTime().Date.AddDays(1);
+        var start = (from ?? end.AddDays(-30)).ToUniversalTime().Date;
+        if ((end - start).TotalDays > 366) return BadRequest(new ProblemDetails { Status = 400, Title = "Choose a range of at most one year." });
+        var rows = await db.AiRequestMetrics.AsNoTracking()
+            .Where(m => m.AtUtc >= start && m.AtUtc < end && m.Outcome == "Success")
+            .Select(m => new
+            {
+                m.Task, m.Provider, m.Model, m.TotalTokens, m.InputTokens, m.OutputTokens, m.ReasoningTokens, m.EstimatedInputTokens,
+                m.TokenCounting, m.SystemPromptTokens, m.QuestionTokens, m.StructuredTokens, m.KnowledgeTokens, m.HistoryTokens,
+                m.ToolTokens, m.ExtraTokens, m.ModelCalls, m.BudgetOverflow, m.BudgetActions, m.LatencyMs, m.BudgetTokens,
+            })
+            .ToListAsync(ct);
+        var failures = await db.AiRequestMetrics.AsNoTracking()
+            .Where(m => m.AtUtc >= start && m.AtUtc < end && (m.Outcome == "BudgetExceeded" || m.Outcome == "QuotaExceeded" || m.Outcome == "RateLimited"))
+            .GroupBy(m => m.Outcome).Select(g => new { outcome = g.Key, requests = g.Count() }).ToListAsync(ct);
+
+        static double? Avg(IEnumerable<int?> values)
+        {
+            var known = values.Where(v => v is not null).Select(v => (double)v!.Value).ToList();
+            return known.Count == 0 ? null : Math.Round(known.Average());
+        }
+        decimal Cost(string provider, int? input, int? output, int total) =>
+            Services.Llm.Tokens.AiQuotaService.EstimatedCost(configuration, provider, input, output, total);
+
+        var budgeted = rows.Where(r => r.EstimatedInputTokens is not null).ToList();
+        var compared = budgeted.Where(r => r.InputTokens is > 0 && r.EstimatedInputTokens is > 0)
+            .Select(r => (r.TokenCounting, Ratio: (double)r.InputTokens!.Value / r.EstimatedInputTokens!.Value)).ToList();
+
+        return Ok(new
+        {
+            from = start, to = end.AddDays(-1),
+            totals = new
+            {
+                requests = rows.Count,
+                modelCalls = rows.Sum(r => r.ModelCalls),
+                answeredWithoutModel = rows.Count(r => r.Task == Services.Llm.Tokens.AiTasks.Direct),
+                tokens = rows.Sum(r => r.TotalTokens),
+                reasoningTokens = rows.Sum(r => r.ReasoningTokens ?? 0),
+                extraTokens = rows.Sum(r => r.ExtraTokens ?? 0),
+                requestsWithExtraCalls = rows.Count(r => r.ModelCalls > 1),
+                overflowEvents = rows.Count(r => r.BudgetOverflow),
+                estimatedCostUsd = Math.Round(rows.Sum(r => Cost(r.Provider, r.InputTokens, r.OutputTokens, r.TotalTokens)), 4),
+            },
+            byTask = rows.GroupBy(r => r.Task).OrderByDescending(g => g.Count()).Select(g => new
+            {
+                task = g.Key, requests = g.Count(),
+                avgTotalTokens = Math.Round(g.Average(r => (double)r.TotalTokens)),
+                avgInputTokens = Avg(g.Select(r => r.InputTokens)), avgOutputTokens = Avg(g.Select(r => r.OutputTokens)),
+                avgReasoningTokens = Avg(g.Select(r => r.ReasoningTokens)), avgEstimatedInputTokens = Avg(g.Select(r => r.EstimatedInputTokens)),
+                avgBudgetTokens = Avg(g.Select(r => r.BudgetTokens)),
+                // Counted before sending; per part of the first call.
+                avgParts = new
+                {
+                    system = Avg(g.Select(r => r.SystemPromptTokens)), question = Avg(g.Select(r => r.QuestionTokens)),
+                    structured = Avg(g.Select(r => r.StructuredTokens)), knowledge = Avg(g.Select(r => r.KnowledgeTokens)),
+                    history = Avg(g.Select(r => r.HistoryTokens)), tools = Avg(g.Select(r => r.ToolTokens)),
+                },
+                overflowEvents = g.Count(r => r.BudgetOverflow), extraTokens = g.Sum(r => r.ExtraTokens ?? 0),
+                avgLatencyMs = Math.Round(g.Average(r => (double)r.LatencyMs)),
+                estimatedCostUsd = Math.Round(g.Sum(r => Cost(r.Provider, r.InputTokens, r.OutputTokens, r.TotalTokens)), 4),
+            }),
+            byModel = rows.Where(r => r.Task != Services.Llm.Tokens.AiTasks.Direct).GroupBy(r => new { r.Provider, r.Model }).Select(g => new
+            {
+                g.Key.Provider, g.Key.Model, requests = g.Count(), tokens = g.Sum(r => r.TotalTokens),
+                avgLatencyMs = Math.Round(g.Average(r => (double)r.LatencyMs)),
+                estimatedCostUsd = Math.Round(g.Sum(r => Cost(r.Provider, r.InputTokens, r.OutputTokens, r.TotalTokens)), 4),
+            }),
+            // Provider-reported input divided by NutriPath's count before sending. Above 1 means the
+            // count was too low; the safety margin is there to absorb that.
+            estimateAccuracy = compared.GroupBy(c => c.TokenCounting ?? "unknown").Select(g =>
+            {
+                var ratios = g.Select(c => c.Ratio).Order().ToList();
+                return new
+                {
+                    counting = g.Key, requests = ratios.Count,
+                    medianActualToEstimate = Math.Round(ratios[ratios.Count / 2], 3),
+                    maxActualToEstimate = Math.Round(ratios[^1], 3),
+                    underestimated = ratios.Count(r => r > 1),
+                };
+            }),
+            overflowActions = rows.Where(r => r.BudgetActions is not null)
+                .SelectMany(r => r.BudgetActions!.Split("; ", StringSplitOptions.RemoveEmptyEntries))
+                .Select(a => System.Text.RegularExpressions.Regex.Replace(a, @"""[^""]*""", "\"…\""))
+                .GroupBy(a => a).OrderByDescending(g => g.Count()).Take(10).Select(g => new { action = g.Key, requests = g.Count() }),
+            refused = failures,
+            limits = HttpContext.RequestServices.GetRequiredService<Services.Llm.Tokens.TokenBudgetManager>().Settings.Tasks
+                .Select(t => new { task = t.Key, t.Value.TotalTokens, t.Value.OutputTokens, t.Value.HistoryTokens, t.Value.KnowledgeTokens, t.Value.MaxKnowledgeChunks }),
+            note = "Input, output and reasoning tokens are reported by the provider. Per-part figures and estimated input are counted by NutriPath " +
+                   "before sending: exact for the o200k vocabulary, conservative estimates otherwise. Costs are estimates from AI:Pricing.",
+        });
+    }
 
     [HttpPut("ai/configuration")]
     [AdminPermission(Permissions.AiModelsManage)]

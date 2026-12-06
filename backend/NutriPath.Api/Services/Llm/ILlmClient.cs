@@ -7,15 +7,23 @@ public sealed record LlmMessage(string Role, string Content);
 /// <param name="UserMessage">The current turn: structured data, evidence and the question.</param>
 /// <param name="History">Earlier turns, oldest first.</param>
 /// <param name="JsonSchema">When set, the reply must be JSON matching this schema.</param>
+/// <param name="MaxOutputTokens">
+/// Output tokens reserved for this call by its token budget (reasoning included). Null leaves the
+/// provider's configured default.
+/// </param>
 public sealed record LlmRequest(
     string SystemPrompt,
     string UserMessage,
     IReadOnlyList<LlmMessage> History,
-    object? JsonSchema = null);
+    object? JsonSchema = null,
+    int? MaxOutputTokens = null);
 
 /// <summary>The model's text and the tokens it cost (prompt + output, including thinking).</summary>
+/// <param name="OutputTokens">Output tokens including any reasoning or thinking tokens, as billed.</param>
+/// <param name="ReasoningTokens">The reasoning part of the output, when the provider reports it.</param>
+/// <param name="Truncated">The reply stopped at the output limit, so it is incomplete.</param>
 public sealed record LlmResponse(string Text, int TotalTokens, string Provider, string Model,
-    int? InputTokens = null, int? OutputTokens = null);
+    int? InputTokens = null, int? OutputTokens = null, int? ReasoningTokens = null, bool Truncated = false);
 
 /// <summary>A chat-completion provider (Gemini, Groq).</summary>
 public interface ILlmClient

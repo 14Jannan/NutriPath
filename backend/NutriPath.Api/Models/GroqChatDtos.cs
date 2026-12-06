@@ -19,6 +19,11 @@ public class GroqChatRequest
 
     [JsonPropertyName("temperature")]
     public double Temperature { get; set; } = 0.4; // lower = more consistent, less "creative" with numbers
+
+    /// <summary>Output limit for this call, reasoning included (set from the task's token budget).</summary>
+    [JsonPropertyName("max_completion_tokens")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxCompletionTokens { get; set; }
 }
 
 public record GroqResponseFormat([property: JsonPropertyName("type")] string Type);
@@ -51,13 +56,30 @@ public class GroqUsage
 
     [JsonPropertyName("completion_tokens")]
     public int? CompletionTokens { get; set; }
+
+    [JsonPropertyName("completion_tokens_details")]
+    public GroqCompletionDetails? CompletionDetails { get; set; }
+}
+
+public class GroqCompletionDetails
+{
+    [JsonPropertyName("reasoning_tokens")]
+    public int? ReasoningTokens { get; set; }
 }
 
 /// <summary>The model's answer and how many tokens (prompt + answer) it cost.</summary>
-public record GroqReply(string Text, int TotalTokens, int? InputTokens = null, int? OutputTokens = null);
+public record GroqReply(string Text, int TotalTokens, int? InputTokens = null, int? OutputTokens = null,
+    int? ReasoningTokens = null, bool Truncated = false);
+
+/// <summary>One chat-completion call: the prompt, earlier turns, JSON mode and the output limit.</summary>
+public sealed record GroqCall(string SystemPrompt, string UserMessage, IReadOnlyList<GroqMessage> History, bool Json,
+    int? MaxCompletionTokens = null);
 
 public class GroqChoice
 {
     [JsonPropertyName("message")]
     public GroqMessage Message { get; set; } = new();
+
+    [JsonPropertyName("finish_reason")]
+    public string? FinishReason { get; set; }
 }

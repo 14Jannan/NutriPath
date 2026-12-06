@@ -88,7 +88,8 @@ public sealed class RecipesController(RecipeService recipes) : ControllerBase
     public async Task<IActionResult> Extract([FromBody] RecipeExtractionRequest request,
         [FromServices] RecipeExtractionService extraction, [FromServices] IAiUsageService usage,
         [FromServices] ChatRequestGate gate, [FromServices] Services.Admin.PlatformSettingsStore platform,
-        [FromServices] Data.NutriPathDbContext db, [FromServices] Microsoft.Extensions.Options.IOptionsSnapshot<Models.AiSettings> ai)
+        [FromServices] Data.NutriPathDbContext db, [FromServices] Microsoft.Extensions.Options.IOptionsSnapshot<Models.AiSettings> ai,
+        [FromServices] Services.Llm.Tokens.AiQuotaService quota)
     {
         if (!platform.IsEnabled(Services.Admin.FeatureFlags.Assistant) || !platform.IsEnabled(Services.Admin.FeatureFlags.RecipeAnalysis))
             return StatusCode(StatusCodes.Status503ServiceUnavailable,
@@ -102,6 +103,14 @@ public sealed class RecipesController(RecipeService recipes) : ControllerBase
             return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "You've reached your AI limit for now. It resets soon.", usage = status });
         using var turn = gate.TryEnter(CurrentUserId);
         if (turn is null) return Conflict(new { message = "Another AI request is still running. Please wait for it." });
+        var (lease, refusal) = await quota.TryAdmitAsync(CurrentUserId, HttpContext.RequestAborted);
+        if (refusal is not null)
+        {
+            if (refusal.RetryAfter is { } wait && wait > TimeSpan.Zero)
+                Response.Headers.RetryAfter = ((int)Math.Ceiling(Math.Min(wait.TotalSeconds, 86400))).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(refusal.StatusCode, new { message = refusal.Message, code = refusal.Code });
+        }
+        using var admitted = lease;
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         async Task RecordFailureAsync(string outcome, int? httpStatus)
@@ -128,6 +137,21 @@ public sealed class RecipesController(RecipeService recipes) : ControllerBase
         catch (RecipeExtractionFailedException ex)
         {
             return UnprocessableEntity(new { message = ex.Message, code = "extraction_failed" });
+        }
+        catch (Services.Llm.Tokens.TokenBudgetExceededException)
+        {
+            await RecordFailureAsync("BudgetExceeded", null);
+            return UnprocessableEntity(new
+            {
+                message = "This recipe is too long to read in one go. Split it into parts, or build it by hand.",
+                code = "context_too_large",
+            });
+        }
+        catch (Services.Llm.Tokens.ProviderQuotaExceededException)
+        {
+            await RecordFailureAsync("QuotaExceeded", null);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { message = "AI recipe analysis has reached its usage limit for now. You can still build the recipe by hand.", code = "provider_quota" });
         }
         catch (Services.Llm.LlmProviderNotPermittedException)
         {
